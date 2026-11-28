@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+### Added
+
+- Questions to the chat: the built-in `ask` tool is blocked, because it opens a dialog in the terminal
+  that nobody in the chat can answer. The model receives the reason and asks the question as text
+  with the `reply` tool.
+
 ## [0.4.0] - 2026-11-27
 
 ### Added
