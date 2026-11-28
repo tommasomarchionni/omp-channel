@@ -244,6 +244,34 @@ describe("Dispatcher", () => {
     });
   });
 
+  it("passes a question with the reply and reports a question the service did not show", async () => {
+    const env = setup();
+    const question = { text: "Which?", options: ["A", "B"] };
+    const refusing: ChannelAdapter = {
+      receive: async function* () {},
+      reply: async (reply) => {
+        env.replies.push(reply);
+        return { questionRefused: "another question\nwaits for an answer" };
+      },
+    };
+    const dispatcher = new Dispatcher({
+      config,
+      session: env.session,
+      adapter: refusing,
+      log: () => undefined,
+      newId: () => "reply-1",
+    });
+    await dispatcher.submit(message("c1", "m1"));
+    assert.deepEqual(await dispatcher.reply("m1", "answer", question), {
+      ok: true,
+      questionRefused: "another question waits for an answer",
+    });
+    assert.deepEqual(env.replies.at(-1)?.question, question);
+    // Without a question the receipt says nothing to the model.
+    await dispatcher.submit(message("c1", "m2"));
+    assert.deepEqual(await dispatcher.reply("m2", "answer"), { ok: true });
+  });
+
   it("reports when replies are not configured, without any call to a service", async () => {
     const env = setup({}, false);
     await env.dispatcher.submit(message("c1", "m1"));

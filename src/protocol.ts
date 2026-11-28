@@ -65,6 +65,23 @@ export interface CloseEvent {
 
 export type InboundEvent = MessageEvent | InterruptEvent | CloseEvent;
 
+/** A question has at most this many characters. */
+export const QUESTION_MAX_TEXT_LENGTH = 300;
+/** A question offers at most this many options. */
+export const QUESTION_MAX_OPTIONS = 6;
+/** An option has at most this many characters. */
+export const QUESTION_MAX_OPTION_LENGTH = 80;
+
+/**
+ * A question the agent asks the person with a reply: a single choice among `options`, free text
+ * when `allowText` is true, or both. The person's answer arrives later as a new message.
+ */
+export interface ReplyQuestion {
+  readonly text: string;
+  readonly options?: readonly string[];
+  readonly allowText?: boolean;
+}
+
 /** Outbound reply, sent to the service. `replyTo` is the messageId being answered. */
 export interface OutboundReply {
   readonly type: "reply";
@@ -73,6 +90,8 @@ export interface OutboundReply {
   readonly messageId: string;
   readonly replyTo: string;
   readonly text: string;
+  /** A question for the person, shown with the reply. Optional. */
+  readonly question?: ReplyQuestion;
   readonly at: string;
 }
 
@@ -280,7 +299,7 @@ export function parseMcpNotification(
 export function parseReplyInput(
   raw: unknown,
   limits: Limits = DEFAULT_LIMITS,
-): ParseResult<{ messageId: string; text: string }> {
+): ParseResult<{ messageId: string; text: string; question?: ReplyQuestion }> {
   if (!isRecord(raw)) {
     return fail("reply must be an object");
   }
@@ -292,7 +311,89 @@ export function parseReplyInput(
   if (!text.ok) {
     return text;
   }
-  return { ok: true, value: { messageId: messageId.value, text: text.value } };
+  if (raw.question === undefined) {
+    return { ok: true, value: { messageId: messageId.value, text: text.value } };
+  }
+  const question = parseQuestion(raw.question);
+  if (!question.ok) {
+    return question;
+  }
+  return {
+    ok: true,
+    value: { messageId: messageId.value, text: text.value, question: question.value },
+  };
+}
+
+const QUESTION_FIELDS = ["text", "options", "allowText"];
+
+/**
+ * A question of a reply. The text and each option are one line, trimmed, without control
+ * characters. Options are distinct. A question needs options, `allowText: true`, or both:
+ * otherwise the person would have no way to answer.
+ */
+export function parseQuestion(raw: unknown): ParseResult<ReplyQuestion> {
+  if (!isRecord(raw)) {
+    return fail("question must be an object");
+  }
+  const unexpected = Object.keys(raw).find((key) => !QUESTION_FIELDS.includes(key));
+  if (unexpected !== undefined) {
+    return fail(`unexpected field question.${unexpected}`);
+  }
+  const text = parseLine(raw.text, "question.text", QUESTION_MAX_TEXT_LENGTH);
+  if (!text.ok) {
+    return text;
+  }
+  if (raw.allowText !== undefined && typeof raw.allowText !== "boolean") {
+    return fail("question.allowText must be a boolean");
+  }
+  let options: string[] | undefined;
+  if (raw.options !== undefined) {
+    if (
+      !Array.isArray(raw.options) ||
+      raw.options.length === 0 ||
+      raw.options.length > QUESTION_MAX_OPTIONS
+    ) {
+      return fail(`question.options must be a list of 1 to ${QUESTION_MAX_OPTIONS} options`);
+    }
+    options = [];
+    for (const item of raw.options) {
+      const option = parseLine(item, "each option", QUESTION_MAX_OPTION_LENGTH);
+      if (!option.ok) {
+        return option;
+      }
+      if (options.includes(option.value)) {
+        return fail("question.options must be distinct");
+      }
+      options.push(option.value);
+    }
+  }
+  if (options === undefined && raw.allowText !== true) {
+    return fail("a question needs options, allowText true, or both");
+  }
+  return {
+    ok: true,
+    value: {
+      text: text.value,
+      ...(options === undefined ? {} : { options }),
+      ...(raw.allowText === undefined ? {} : { allowText: raw.allowText }),
+    },
+  };
+}
+
+/** One line of text: trimmed, 1 to `max` characters, no control characters at all. */
+function parseLine(value: unknown, name: string, max: number): ParseResult<string> {
+  if (typeof value !== "string") {
+    return fail(`${name} must be a string`);
+  }
+  const line = value.trim();
+  const length = Array.from(line).length;
+  if (length === 0 || length > max) {
+    return fail(`${name} must be 1 to ${max} characters`);
+  }
+  if (Array.from(line).some((char) => isControl(char.codePointAt(0) ?? 0))) {
+    return fail(`${name} must be one line without control characters`);
+  }
+  return { ok: true, value: line };
 }
 
 export function buildReply(
@@ -300,6 +401,7 @@ export function buildReply(
   replyTo: string,
   text: string,
   reply: { messageId: string; at: Date },
+  question?: ReplyQuestion,
 ): OutboundReply {
   return {
     type: "reply",
@@ -307,6 +409,7 @@ export function buildReply(
     messageId: reply.messageId,
     replyTo,
     text,
+    ...(question === undefined ? {} : { question }),
     at: reply.at.toISOString(),
   };
 }

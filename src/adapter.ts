@@ -14,6 +14,15 @@ export interface Delivery {
 }
 
 /**
+ * What a service may answer to a reply. `questionRefused` says that the reply was accepted but its
+ * question was not shown, and why (for example, another question is still waiting for an answer).
+ * The text is shown to the model: it must not contain keys or message text.
+ */
+export interface ReplyReceipt {
+  readonly questionRefused?: string;
+}
+
+/**
  * Contract a service implements to connect to omp-channel from code (see docs/protocol.md).
  * Only `receive` and `reply` are required. The others are optional hooks.
  */
@@ -23,8 +32,11 @@ export interface ChannelAdapter {
    * asking for the next, so the order is kept. Stops when `signal` aborts.
    */
   receive(signal: AbortSignal): AsyncIterable<Delivery>;
-  /** Posts a reply. Throws when the service does not accept it. */
-  reply(reply: OutboundReply): Promise<void>;
+  /**
+   * Posts a reply. Throws when the service does not accept it. May return a receipt about the
+   * question of the reply; nothing means the reply and its question were accepted.
+   */
+  reply(reply: OutboundReply): Promise<void | ReplyReceipt>;
   /** Acknowledges a delivery once the agent has admitted it. Without it, the service may redeliver. */
   ack?(deliveryId: string): Promise<void>;
   /** Reports agent state for a conversation. Best effort. */

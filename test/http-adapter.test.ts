@@ -195,6 +195,25 @@ describe("HTTP transport", () => {
     assert.equal(((service.calls[0]?.body ?? {}) as { replyTo: string }).replyTo, "m1");
   });
 
+  it("returns the question refusal the service sends with an accepted reply", async () => {
+    const reply = {
+      type: "reply",
+      conversationId: "c1",
+      messageId: "r1",
+      replyTo: "m1",
+      text: "answer",
+      question: { text: "Which?", options: ["A"] },
+      at: "2026-11-26T10:00:00.000Z",
+    } as const;
+    const refusing = fakeService(() => json({ questionRefused: "another question waits" }));
+    assert.deepEqual(await adapterWith(refusing.fetchFn).reply(reply), {
+      questionRefused: "another question waits",
+    });
+    assert.deepEqual(refusing.calls[0]?.body, reply);
+    const other = fakeService(() => json({ stored: true }));
+    assert.equal(await adapterWith(other.fetchFn).reply(reply), undefined);
+  });
+
   it("posts the report of a failed turn to its path", async () => {
     const service = fakeService(() => new Response(null, { status: 204 }));
     const report = {

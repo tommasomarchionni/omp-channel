@@ -165,6 +165,52 @@ describe("reply tool", () => {
     assert.equal(adapter.replies[0]?.text, "answer");
   });
 
+  it("passes a question to the adapter and tells the model when it was not shown", async () => {
+    const pi = fakePi();
+    const adapter = scriptedAdapter([delivery("d1", "m1")]);
+    const replied = adapter.reply;
+    adapter.reply = async (reply) => {
+      await replied(reply);
+      return { questionRefused: "another question waits for an answer" };
+    };
+    createChannelExtension({ config, adapter })(pi.api);
+    await flush();
+    pi.notify(messageEvent("m1"));
+    const question = { text: "Which environment?", options: ["Test", "Staging"] };
+    const result = await pi
+      .tool(REPLY_TOOL_NAME)
+      .execute(
+        "t5",
+        { messageId: "m1", text: "Before I go on:", question },
+        undefined,
+        undefined,
+        fakeContext(),
+      );
+    assert.equal(
+      resultText(result),
+      "Reply sent, but its question was not shown: another question waits for an answer.",
+    );
+    assert.deepEqual(adapter.replies[0]?.question, question);
+  });
+
+  it("rejects a question without a way to answer before doing anything", async () => {
+    const pi = fakePi();
+    createChannelExtension({ config })(pi.api);
+    const result = await pi
+      .tool(REPLY_TOOL_NAME)
+      .execute(
+        "t6",
+        { messageId: "x", text: "y", question: { text: "Which?" } },
+        undefined,
+        undefined,
+        fakeContext(),
+      );
+    assert.equal(
+      resultText(result),
+      "Reply rejected: a question needs options, allowText true, or both.",
+    );
+  });
+
   it("reports that replies are not configured when there is no adapter", async () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
