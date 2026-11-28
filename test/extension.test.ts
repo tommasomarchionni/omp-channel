@@ -248,3 +248,19 @@ describe("adapter receive loop", () => {
     assert.equal(finished, true);
   });
 });
+
+describe("the built-in ask tool", () => {
+  it("is blocked, and the model is told to ask through the reply tool", () => {
+    const pi = fakePi();
+    createChannelExtension({ config })(pi.api);
+    const result = pi.toolCall({ toolName: "ask", toolCallId: "t1", input: { question: "x" } });
+    assert.equal(result?.block, true);
+    assert.match(result?.reason ?? "", /reply tool/);
+  });
+
+  it("leaves the other tools alone", () => {
+    const pi = fakePi();
+    createChannelExtension({ config })(pi.api);
+    assert.equal(pi.toolCall({ toolName: "bash", toolCallId: "t2", input: {} }), undefined);
+  });
+});

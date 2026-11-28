@@ -19,6 +19,10 @@ import { jsonSchemaParameters } from "./tool-schema.js";
 import { segmentsOf } from "./turn.js";
 
 export const REPLY_TOOL_NAME = "reply";
+/** The built-in tool of Oh My Pi that asks the person in the terminal. */
+export const ASK_TOOL_NAME = "ask";
+export const ASK_BLOCKED_REASON =
+  "The ask tool cannot reach the person here: their chat is the only place they answer. Send the question as text with the reply tool, to the messageId of the message it answers, and continue when their answer arrives as a new message.";
 
 export interface ChannelExtensionOptions {
   readonly config: ChannelConfig;
@@ -137,6 +141,15 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       });
       void runReceiveLoop(adapter, dispatcher, controller.signal, log);
     }
+
+    // The built-in `ask` tool opens a dialog in the terminal: no person in the chat can answer it,
+    // and the run would wait for ever. It is blocked; the model asks through `reply` instead.
+    pi.on("tool_call", (event) => {
+      if (event.toolName !== ASK_TOOL_NAME) {
+        return undefined;
+      }
+      return { block: true, reason: ASK_BLOCKED_REASON };
+    });
 
     pi.registerTool({
       name: REPLY_TOOL_NAME,

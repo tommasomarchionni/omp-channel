@@ -16,7 +16,8 @@ export interface LifecycleEvent {
     | "session_shutdown"
     | "message_start"
     | "tool_execution_start"
-    | "tool_execution_end";
+    | "tool_execution_end"
+    | "tool_call";
   willContinue?: boolean;
   awaitingAsyncWork?: boolean;
   messages?: unknown[];
@@ -105,6 +106,19 @@ export function fakePi(sendMode: "accept" | "hold" | "reject" = "accept") {
       for (const handler of lifecycleHandlers.get(name) ?? []) {
         handler({ type: name, ...data }, ctx);
       }
+    },
+    /** Result of the first handler of `tool_call` that answers (undefined when none does). */
+    toolCall(event: { toolName: string; toolCallId: string; input: Record<string, unknown> }) {
+      for (const handler of lifecycleHandlers.get("tool_call") ?? []) {
+        const result = (handler as unknown as (e: unknown, c: unknown) => unknown)(
+          { type: "tool_call", ...event },
+          fakeContext(),
+        );
+        if (result !== undefined) {
+          return result as { block?: boolean; reason?: string };
+        }
+      }
+      return undefined;
     },
     /** True when the extension registered a handler for this event. */
     listensTo: (name: LifecycleEvent["type"]) => lifecycleHandlers.has(name),
