@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
+### Added
+
+- Questions for the person: the `reply` tool accepts an optional `question` (text, up to six options,
+  and whether a free answer is allowed). The service decides how it is shown and answered.
+
 ## [0.5.0] - 2026-11-29
 
 ### Added
