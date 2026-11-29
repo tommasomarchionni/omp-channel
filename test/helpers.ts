@@ -15,12 +15,14 @@ export interface LifecycleEvent {
     | "agent_end"
     | "session_shutdown"
     | "message_start"
+    | "message_update"
     | "tool_execution_start"
     | "tool_execution_end";
   willContinue?: boolean;
   awaitingAsyncWork?: boolean;
   messages?: unknown[];
   message?: unknown;
+  assistantMessageEvent?: unknown;
   toolCallId?: string;
   toolName?: string;
   args?: unknown;

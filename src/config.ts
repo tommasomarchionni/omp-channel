@@ -45,6 +45,8 @@ export interface RepliesConfig {
 export interface ReportsConfig {
   /** Tell the service which tools the agent uses for a message, when the adapter takes it. */
   readonly activity: boolean;
+  /** Send the reasoning of the agent for a message, when the adapter takes it. */
+  readonly reasoning: boolean;
 }
 
 export interface ChannelConfig {
@@ -177,6 +179,8 @@ interface ServicePaths {
   failures: string;
   /** No default: without it no activity is sent over HTTP. */
   activity?: string;
+  /** No default: without it no reasoning is sent over HTTP. */
+  reasoning?: string;
 }
 
 function loadService(

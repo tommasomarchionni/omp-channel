@@ -46,10 +46,11 @@ export interface DispatcherOptions {
   /** Waits between two attempts to deliver (tests replace it). */
   readonly wait?: (ms: number) => Promise<void>;
   /**
-   * Called before a reply or a failure report leaves: what must reach the service first. Undefined
+   * Called before a reply or a failure report for `messageId` leaves: what must reach the service
+   * first. Undefined
    * when there is nothing to wait for. It must settle on its own in a short time.
    */
-  readonly beforeOutcome?: () => Promise<void> | undefined;
+  readonly beforeOutcome?: (messageId: string) => Promise<void> | undefined;
 }
 
 export type ReplyResult = { ok: true } | { ok: false; reason: string };
@@ -145,7 +146,7 @@ export class Dispatcher {
       messageId: this.#newId(),
       at: this.#now(),
     });
-    await this.#outcomeIsNext();
+    await this.#outcomeIsNext(messageId);
     try {
       await adapter.reply(reply);
       this.#answered.add(messageId);
@@ -275,7 +276,7 @@ export class Dispatcher {
       messageId: this.#newId(),
       at: this.#now(),
     });
-    await this.#outcomeIsNext();
+    await this.#outcomeIsNext(messageId);
     let failure = "unknown";
     for (const delay of delays) {
       await this.#wait(delay);
@@ -294,8 +295,8 @@ export class Dispatcher {
     this.#options.log(`failure was not reported (${failure})`);
   }
 
-  async #outcomeIsNext(): Promise<void> {
-    const pending = this.#options.beforeOutcome?.();
+  async #outcomeIsNext(messageId: string): Promise<void> {
+    const pending = this.#options.beforeOutcome?.(messageId);
     if (pending !== undefined) {
       await pending;
     }

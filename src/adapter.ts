@@ -2,6 +2,7 @@ import type {
   InboundEvent,
   OutboundActivity,
   OutboundFailure,
+  OutboundReasoning,
   OutboundReply,
   OutboundStatus,
 } from "./protocol.js";
@@ -39,6 +40,11 @@ export interface ChannelAdapter {
    * that is refused is logged and not sent again. Without it no activity is collected.
    */
   activity?(activity: OutboundActivity): Promise<void>;
+  /**
+   * Reports a piece of the agent's reasoning for a message. Best effort: a piece that is refused is
+   * logged and not sent again. Without it no reasoning is collected.
+   */
+  reasoning?(reasoning: OutboundReasoning): Promise<void>;
   /** Tells the service that an interrupt was applied. Optional. */
   interrupt?(conversationId: string): Promise<void>;
   /** Tells the service that a conversation was closed on the agent side. Optional. */

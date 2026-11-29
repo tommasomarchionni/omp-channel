@@ -70,6 +70,34 @@ export function cleanText(raw: string, maxLength: number): string | undefined {
 }
 
 /**
+ * The same hiding for a piece of reasoning: line breaks and spaces stay, because the pieces of a
+ * message are joined as they are. Not trimmed, not cut: the caller cuts at a safe place.
+ */
+export function cleanReasoning(raw: string): string {
+  return hideSecrets(withoutControls(raw, "\n\t"));
+}
+
+/** Where a private key block that is not closed yet begins, or -1. */
+export function openKeyBlockAt(text: string): number {
+  const begin = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g;
+  let open = -1;
+  for (const match of text.matchAll(begin)) {
+    const from = (match.index ?? 0) + match[0].length;
+    if (!/-----END [A-Z0-9 ]*PRIVATE KEY-----/.test(text.slice(from))) {
+      open = match.index ?? 0;
+      break;
+    }
+  }
+  return open;
+}
+
+/** The text a secret may continue after: a name that holds one, or the word before its value. */
+export const SECRET_LEAD = /(?:[:=]|\b(?:bearer|basic|token|authorization))["']?\s*$/i;
+
+/** The hidden mark, for the callers that replace a run themselves. */
+export const HIDDEN_MARK = HIDDEN;
+
+/**
  * The line of one tool use: the tool name and the intent stated for the call, on one line of at
  * most `MAX_ACTIVITY_LENGTH` characters. The intent is free text, and some tools build it from
  * their arguments, so every argument value quoted in it is left out, and so are secrets, paths and
