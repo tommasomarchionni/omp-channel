@@ -72,6 +72,11 @@
               "description": "Where activity reports are posted. No default: without it none are sent.",
               "type": "string",
               "pattern": "^/"
+            },
+            "reasoning": {
+              "description": "Where pieces of the agent's reasoning are posted. No default: without it none are sent.",
+              "type": "string",
+              "pattern": "^/"
             }
           },
           "default": {}
@@ -174,6 +179,11 @@
       "properties": {
         "activity": {
           "description": "Report the tools used for a message (name and intent, never arguments or results), when the transport takes it.",
+          "type": "boolean",
+          "default": true
+        },
+        "reasoning": {
+          "description": "Report the reasoning of the agent for a message (secrets hidden, line breaks kept), when the transport takes it.",
           "type": "boolean",
           "default": true
         }

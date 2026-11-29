@@ -4,6 +4,7 @@ import {
   type InboundEvent,
   type Limits,
   type OutboundActivity,
+  type OutboundReasoning,
   type OutboundFailure,
   type OutboundReply,
   type OutboundStatus,
@@ -28,6 +29,7 @@ const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
  * - POST paths.replies with a reply; POST paths.status with an agent status;
  * - POST paths.failures when a turn ended in an error and a message got no answer;
  * - POST paths.activity, only when that path is configured, with the tools being used.
+ * - POST paths.reasoning, only when that path is configured, with pieces of the reasoning.
  * A delivery that is not acknowledged before its lease ends is delivered again by the service.
  */
 export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
@@ -117,6 +119,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   };
 
   const activityPath = service.paths.activity;
+  const reasoningPath = service.paths.reasoning;
 
   return {
     ...(activityPath === undefined
@@ -124,6 +127,14 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       : {
           async activity(activity: OutboundActivity): Promise<void> {
             await request("POST", activityPath, activity, undefined);
+          },
+        }),
+
+    ...(reasoningPath === undefined
+      ? {}
+      : {
+          async reasoning(reasoning: OutboundReasoning): Promise<void> {
+            await request("POST", reasoningPath, reasoning, undefined);
           },
         }),
 

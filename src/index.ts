@@ -31,6 +31,7 @@ export {
   type MessageEvent,
   type ActivityState,
   type OutboundActivity,
+  type OutboundReasoning,
   type OutboundReply,
   type ReplyQuestion,
   type OutboundStatus,

@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { ActivityReports } from "./activity.js";
+import { ReasoningReports } from "./reasoning.js";
 import type { ChannelAdapter, Delivery } from "./adapter.js";
 import type { ChannelConfig } from "./config.js";
 import {
@@ -47,6 +48,7 @@ export interface ChannelExtensionOptions {
  * - lifecycle hooks: the agent state is reported, no message is left without an answer or a
  *   report when a run ends or the session goes away, and the adapter stops on shutdown;
  * - tool hooks, when the adapter takes activity reports: which tools are used for a message;
+ * - thinking events, when the adapter takes reasoning reports: what the agent thinks for a message;
  * - the adapter receive loop, when an adapter is given.
  */
 export function createChannelExtension(options: ChannelExtensionOptions): ExtensionFactory {
@@ -63,12 +65,18 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     };
     // Assigned below: the two need each other.
     let activity: ActivityReports | undefined;
+    let reasoning: ReasoningReports | undefined;
     const dispatcher = new Dispatcher({
       config,
       session,
       adapter,
       log,
-      beforeOutcome: () => activity?.flush(),
+      beforeOutcome: (messageId) => {
+        const waits = [activity?.flush(), reasoning?.finish(messageId)].filter(
+          (wait): wait is Promise<void> => wait !== undefined,
+        );
+        return waits.length === 0 ? undefined : Promise.all(waits).then(() => undefined);
+      },
       ...(options.wait === undefined ? {} : { wait: options.wait }),
     });
     if (config.reports.activity && adapter?.activity !== undefined) {
@@ -83,6 +91,16 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       pi.on("tool_execution_start", (event) => reports.started(event));
       pi.on("tool_execution_end", (event) => reports.ended(event));
       activity = reports;
+    }
+    if (config.reports.reasoning && adapter?.reasoning !== undefined) {
+      const reports = new ReasoningReports({
+        send: async (report) => adapter.reasoning?.(report),
+        conversationOfOpen: (messageId) => dispatcher.conversationOfOpen(messageId),
+        log,
+      });
+      pi.on("message_start", (event) => reports.heard(event.message));
+      pi.on("message_update", (event) => reports.update(event.assistantMessageEvent));
+      reasoning = reports;
     }
     // Counts the runs, so the end of an old one never marks free a newer one.
     let runs = 0;
@@ -133,6 +151,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     pi.on("session_switch", async (_event, ctx) => {
       context = ctx;
       activity?.reset();
+      reasoning?.reset();
       await dispatcher.abandon(SWITCHED_REASON);
     });
 

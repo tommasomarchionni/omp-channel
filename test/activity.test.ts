@@ -311,7 +311,7 @@ describe("activity reports", () => {
   });
 
   it("are off when the configuration says so, and without the hook", async () => {
-    const off = { ...config, reports: { activity: false } };
+    const off = { ...config, reports: { ...config.reports, activity: false } };
     const configured = await start(adapterWith().adapter, off);
     assert.equal(configured.pi.listensTo("tool_execution_start"), false);
     const without = await start(adapterWith({ hook: false }).adapter);
@@ -320,13 +320,13 @@ describe("activity reports", () => {
   });
 
   it("are on by default", () => {
-    assert.deepEqual(config.reports, { activity: true });
+    assert.deepEqual(config.reports, { activity: true, reasoning: true });
     const file = loadConfig({
       env: {},
       cwd: "/",
       readText: () => '{"reports":{"activity":false}}',
     });
-    assert.deepEqual(file.reports, { activity: false });
+    assert.deepEqual(file.reports, { activity: false, reasoning: true });
   });
 });
 

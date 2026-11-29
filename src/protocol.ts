@@ -118,6 +118,26 @@ export interface OutboundFailure {
   readonly at: string;
 }
 
+/**
+ * A piece of the agent's reasoning for a message. The pieces of one message, in `seq` order and
+ * joined as they are, make its reasoning: they keep their line breaks and spaces. `final` marks the
+ * last piece (its `text` can be empty). `truncated` says the reasoning was cut at the size limit.
+ */
+export interface OutboundReasoning {
+  readonly type: "reasoning";
+  readonly conversationId: string;
+  /** Unique id of this report, so a retried POST can be recognized. */
+  readonly messageId: string;
+  /** The inbound message the agent is working on. */
+  readonly replyTo: string;
+  /** 0 for the first piece of a message, then 1, 2, and so on. */
+  readonly seq: number;
+  readonly text: string;
+  readonly final: boolean;
+  readonly truncated?: true;
+  readonly at: string;
+}
+
 export type ActivityState = "running" | "done" | "failed";
 
 /**
@@ -444,6 +464,25 @@ export function buildActivity(
     activityId: activity.activityId,
     state: activity.state,
     text: activity.text,
+    at: report.at.toISOString(),
+  };
+}
+
+export function buildReasoning(
+  conversationId: string,
+  replyTo: string,
+  piece: { seq: number; text: string; final: boolean; truncated: boolean },
+  report: { messageId: string; at: Date },
+): OutboundReasoning {
+  return {
+    type: "reasoning",
+    conversationId,
+    messageId: report.messageId,
+    replyTo,
+    seq: piece.seq,
+    text: piece.text,
+    final: piece.final,
+    ...(piece.truncated ? { truncated: true as const } : {}),
     at: report.at.toISOString(),
   };
 }

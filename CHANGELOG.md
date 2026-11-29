@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- Reasoning reports: the thinking of the model for a message, in pieces as it is written
+  (`reasoning` event, `ChannelAdapter.reasoning`, `service.paths.reasoning`,
+  `schema/reasoning.schema.json`). Pieces end where no secret can be split; known secret shapes and
+  the home folder name are hidden; at most 4000 characters a report and 64 KiB a message. The last
+  piece is sent before the reply or the failure report. They are sent when the transport takes
+  them; `reports.reasoning: false` turns them off.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added
