@@ -17,7 +17,7 @@ it work and receive the answers, including while the agent is busy. It is **not*
 service, it contains **no models**, and it does **not** manage accounts. You provide the service
 and the model; omp-channel is the link between them.
 
-> **Status: alpha, version 0.3.0 on npm.** The behaviour is covered by automated tests that use fakes and
+> **Status: alpha, version 0.4.0 on npm.** The behaviour is covered by automated tests that use fakes and
 > a loopback HTTP service. Startup, delivery to an idle session, queueing during a turn and abort
 > have passed in a live Oh My Pi session; the status report and the attribution values are not yet
 > verified. See
@@ -209,27 +209,28 @@ extension still receives MCP pushes, but replies are reported as not configured.
 validated against [schema/config.schema.json](schema/config.schema.json). An invalid file disables
 the extension and writes the reason (with its path) to stderr.
 
-| Key                        | Default                                                          | Meaning                                                                                            |
-| -------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `mcpServer`                | `"omp-channel"`                                                  | MCP server name that may push messages.                                                            |
-| `service.url`              | none                                                             | Base URL of the service. `https` required; `http` only for loopback.                               |
-| `service.keyEnv`           | `"OMP_CHANNEL_KEY"`                                              | Environment variable holding the key (`<keyEnv>_FILE` for a file). Required with `service.url`.    |
-| `service.requestTimeoutMs` | `10000`                                                          | Timeout of each request.                                                                           |
-| `service.paths.*`          | `/messages`, `/messages/ack`, `/replies`, `/status`, `/failures` | Endpoint paths.                                                                                    |
-| `service.paths.activity`   | none                                                             | Where activity reports are posted. Without it none are sent over HTTP.                             |
-| `service.paths.reasoning`  | none                                                             | Where reasoning reports are posted. Without it none are sent over HTTP.                            |
-| `poll.intervalMs`          | `2000`                                                           | Wait between polls when the queue is empty.                                                        |
-| `poll.maxBackoffMs`        | `30000`                                                          | Longest wait after failed polls.                                                                   |
-| `poll.batchSize`           | `10`                                                             | Deliveries requested per poll.                                                                     |
-| `limits.maxTextLength`     | `4000`                                                           | Longest message text, in characters.                                                               |
-| `limits.maxSenderLength`   | `64`                                                             | Longest sender name.                                                                               |
-| `limits.maxPending`        | `5`                                                              | Events waiting to be admitted; more are dropped and not acknowledged.                              |
-| `delivery.deliverAs`       | `"followUp"`                                                     | How a message is queued in Oh My Pi: `steer`, `followUp` or `aside`.                               |
-| `failures.includeReason`   | `true`                                                           | Send the cleaned error text when a turn fails and leaves a message unanswered.                     |
-| `replies.fromFinalText`    | `true`                                                           | Send the cleaned final text of the model as the reply when it did not use the `reply` tool.        |
-| `reports.activity`         | `true`                                                           | Report the tools used for a message, when the transport takes it (docs/protocol.md 10).            |
-| `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11). |
-| `adapterModule`            | none                                                             | Path to a module that exports a `ChannelAdapter`. Replaces the HTTP transport.                     |
+| Key                        | Default                                                          | Meaning                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `mcpServer`                | `"omp-channel"`                                                  | MCP server name that may push messages.                                                                               |
+| `service.url`              | none                                                             | Base URL of the service. `https` required; `http` only for loopback.                                                  |
+| `service.keyEnv`           | `"OMP_CHANNEL_KEY"`                                              | Environment variable holding the key (`<keyEnv>_FILE` for a file). Required with `service.url`.                       |
+| `service.requestTimeoutMs` | `10000`                                                          | Timeout of each request.                                                                                              |
+| `service.paths.*`          | `/messages`, `/messages/ack`, `/replies`, `/status`, `/failures` | Endpoint paths.                                                                                                       |
+| `service.paths.activity`   | none                                                             | Where activity reports are posted. Without it none are sent over HTTP.                                                |
+| `service.paths.reasoning`  | none                                                             | Where reasoning reports are posted. Without it none are sent over HTTP.                                               |
+| `poll.intervalMs`          | `2000`                                                           | Wait between polls when the queue is empty.                                                                           |
+| `poll.maxBackoffMs`        | `30000`                                                          | Longest wait after failed polls.                                                                                      |
+| `poll.batchSize`           | `10`                                                             | Deliveries requested per poll.                                                                                        |
+| `limits.maxTextLength`     | `4000`                                                           | Longest message text, in characters.                                                                                  |
+| `limits.maxSenderLength`   | `64`                                                             | Longest sender name.                                                                                                  |
+| `limits.maxPending`        | `5`                                                              | Events waiting to be admitted; more are dropped and not acknowledged.                                                 |
+| `delivery.deliverAs`       | `"followUp"`                                                     | How a message is queued in Oh My Pi: `steer`, `followUp` or `aside`.                                                  |
+| `failures.includeReason`   | `true`                                                           | Send the cleaned error text when a turn fails and leaves a message unanswered.                                        |
+| `replies.fromFinalText`    | `true`                                                           | Send the cleaned final text of the model as the reply when it did not use the `reply` tool.                           |
+| `reports.activity`         | `true`                                                           | Report the tools used for a message, when the transport takes it (docs/protocol.md 10).                               |
+| `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11).                    |
+| `context.include`          | `[]`                                                             | Keys of the message `context` shown to the model, inside the envelope. Other keys are dropped (docs/protocol.md 3.1). |
+| `adapterModule`            | none                                                             | Path to a module that exports a `ChannelAdapter`. Replaces the HTTP transport.                                        |
 
 Environment variables:
 
@@ -252,6 +253,10 @@ Environment variables:
   addresses, for local tests.
 - **Replies are limited.** The `reply` tool accepts only a `messageId` that was delivered in the
   current session.
+- **Questions go to the chat.** The built-in `ask` tool opens a dialog in the terminal that no one in
+  the chat can answer, so it is blocked; the model asks through `reply` instead, with a `question`
+  (one line, up to 6 options and/or a free answer, docs/protocol.md section 7.1). The answer comes
+  back as a new message.
 - **Activity says little.** An activity report holds the tool name and the stated intent, never
   commands, arguments or results as such. Secrets, paths, addresses and quoted argument values are
   taken out of the intent; it is still text written by the model. See

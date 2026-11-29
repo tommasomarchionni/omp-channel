@@ -59,16 +59,42 @@ are the defaults.
 
 ### 3.1 `message`
 
-| Field            | Required | Type and limits                                                              | Meaning                                                               |
-| ---------------- | -------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `type`           | yes      | `"message"`                                                                  |                                                                       |
-| `conversationId` | yes      | identifier                                                                   | The conversation the message belongs to (section 5).                  |
-| `messageId`      | yes      | identifier                                                                   | Unique id of this message. Used to reply and to deduplicate.          |
-| `sender`         | yes      | string, 1 to 64 characters after cleanup                                     | Display name. Control characters become spaces.                       |
-| `text`           | yes      | string, 1 to 4000 characters, no control characters except tab and line feed | The content.                                                          |
-| `sentAt`         | no       | ISO 8601 timestamp                                                           | Set by the service. Informational.                                    |
-| `replyTo`        | no       | identifier                                                                   | `messageId` of an earlier message this one answers. Informational.    |
-| `attribution`    | yes      | `"user"` or `"agent"`                                                        | Who wrote the message. Passed to Oh My Pi unchanged. See section 3.4. |
+| Field            | Required | Type and limits                                                                                                     | Meaning                                                                                              |
+| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `type`           | yes      | `"message"`                                                                                                         |                                                                                                      |
+| `conversationId` | yes      | identifier                                                                                                          | The conversation the message belongs to (section 5).                                                 |
+| `messageId`      | yes      | identifier                                                                                                          | Unique id of this message. Used to reply and to deduplicate.                                         |
+| `sender`         | yes      | string, 1 to 64 characters after cleanup                                                                            | Display name. Control characters become spaces.                                                      |
+| `text`           | yes      | string, 1 to 4000 characters, no control characters except tab and line feed                                        | The content.                                                                                         |
+| `sentAt`         | no       | ISO 8601 timestamp                                                                                                  | Set by the service. Informational.                                                                   |
+| `replyTo`        | no       | identifier                                                                                                          | `messageId` of an earlier message this one answers. Informational.                                   |
+| `attribution`    | yes      | `"user"` or `"agent"`                                                                                               | Who wrote the message. Passed to Oh My Pi unchanged. See section 3.4.                                |
+| `context`        | no       | object: at most 8 keys; each key matches `^[a-z][a-z0-9_]{0,31}$`; each value is a string of at most 200 characters | Extra facts about the message. Shown to the model only for the keys in `context.include`. See below. |
+
+**Context.** A service can send extra facts about a message (for example the page it was sent
+from) without a change to omp-channel. The rules are checked when the event is parsed, and a message
+that breaks one is rejected with the reason: more than 8 keys, a key that does not match the pattern,
+a value that is not a string, or a `context` that is not an object. Inside a value, control
+characters are removed (line feeds and tabs too), the value is trimmed, and a value still longer than
+200 characters is cut to 200 with a final ellipsis. A cut value is not an error. The schema asks senders
+for values of at most 200 characters, so a sender that sends a longer one is accepted by the parser
+but not by the schema.
+
+The configuration decides what reaches the model: `context.include` lists the keys to show (default
+`[]`, nothing is shown). A key that is listed and present is shown; a key that is not listed is
+dropped silently; a listed key that the message does not carry is skipped. When at least one key is
+shown, the message envelope gets a `channel-context` element before the body, with one attribute per
+shown key, in the order of `context.include`. Values are escaped for attribute context (`&`, `<`,
+`>`, `"`, `'`), so a value cannot close the element or the envelope. The body keeps its escaping, and
+the sentence that marks the content as data is unchanged. With no shown key, the text is the same as
+without `context`.
+
+```text
+<channel-message messageId="m-1">
+<channel-context route="/pricing" title="Prices"></channel-context>
+What does a listener pay?
+</channel-message>
+```
 
 ### 3.2 `interrupt`
 
@@ -216,7 +242,7 @@ that implements `ChannelAdapter` (`src/adapter.ts`):
 ```ts
 interface ChannelAdapter {
   receive(signal: AbortSignal): AsyncIterable<{ deliveryId?: string; event: InboundEvent }>;
-  reply(reply: OutboundReply): Promise<void>; // required
+  reply(reply: OutboundReply): Promise<void | { questionRefused?: string }>; // required
   ack?(deliveryId: string): Promise<void>; // after admission
   status?(status: OutboundStatus): Promise<void>; // best effort
   failure?(failure: OutboundFailure): Promise<void>; // a message got no answer (section 9)
@@ -229,7 +255,9 @@ interface ChannelAdapter {
 ```
 
 `receive` must stop when `signal` aborts. Yield deliveries in order. Throwing from `reply` means
-the reply was not accepted. Errors must not contain secrets.
+the reply was not accepted. Errors must not contain secrets. `reply` may return
+`{ questionRefused: "<reason>" }` when it accepted the reply but did not show its question
+(section 7.1); the reason is cleaned and shown to the model.
 
 `describe` is optional. The `/channel-status` command shows the transport in use and the text the
 adapter returns. That text is for the person who runs the agent: it must not contain keys or
@@ -255,6 +283,47 @@ message text. A `describe` that throws is reported as one line; its error text i
   idempotency key.
 - A 2xx answer means accepted. Any other answer is reported to the model as a failure. The agent
   does not retry automatically.
+
+### 7.1 A question with the reply
+
+The model asks the person something by adding `question` to its `reply` call. The reply carries it
+unchanged after validation:
+
+```json
+{
+  "type": "reply",
+  "conversationId": "c1",
+  "messageId": "r-7f3a2c10",
+  "replyTo": "m1",
+  "text": "Before I stop the test instance: which environment do you mean?",
+  "question": {
+    "text": "Which environment?",
+    "options": ["Test", "Staging", "Production"],
+    "allowText": true
+  },
+  "at": "2026-11-26T10:00:00.000Z"
+}
+```
+
+| Field       | Required | Rule                                                                 |
+| ----------- | -------- | -------------------------------------------------------------------- |
+| `text`      | yes      | One line, 1 to 300 characters after trimming, no control characters. |
+| `options`   | no       | 1 to 6 distinct options, each one line of 1 to 80 characters.        |
+| `allowText` | no       | `true`: the person may answer in their own words.                    |
+
+A question needs `options`, `allowText: true`, or both. No other field is accepted. A reply without
+`question` is unchanged: services that do not know the field keep working, and a service that does
+not show questions may ignore it.
+
+- The person's answer is not part of the reply: it arrives later as a new inbound `message` of the
+  same conversation, with the chosen option or the typed text. The model does not wait in the
+  `reply` call.
+- The service may accept the reply and still not show its question (for example, another question
+  of the conversation still waits for an answer). It says so with a 2xx answer whose JSON body is
+  `{ "questionRefused": "<reason>" }`; a module adapter returns the same object. The model is told
+  `Reply sent, but its question was not shown: <reason>.`
+- Oh My Pi's built-in `ask` tool is blocked: it would open a dialog in the terminal that nobody in
+  the chat can answer. The model is told to ask through `reply` with `question` instead.
 
 ## 8. Agent status (agent to service)
 

@@ -15,11 +15,21 @@ import {
   SWITCHED_REASON,
   type SessionPort,
 } from "./dispatcher.js";
-import { parseMcpNotification, parseReplyInput } from "./protocol.js";
+import {
+  QUESTION_MAX_OPTION_LENGTH,
+  QUESTION_MAX_OPTIONS,
+  QUESTION_MAX_TEXT_LENGTH,
+  parseMcpNotification,
+  parseReplyInput,
+} from "./protocol.js";
 import { jsonSchemaParameters } from "./tool-schema.js";
 import { segmentsOf } from "./turn.js";
 
 export const REPLY_TOOL_NAME = "reply";
+/** The built-in tool of Oh My Pi that asks the person in the terminal. */
+export const ASK_TOOL_NAME = "ask";
+export const ASK_BLOCKED_REASON =
+  "The ask tool cannot reach the person here: their chat is the only place they answer. Ask with the reply tool instead: to the messageId of the message it answers, with the question in its question field (options for a choice, allowText for free text), and continue when their answer arrives as a new message.";
 
 export interface ChannelExtensionOptions {
   readonly config: ChannelConfig;
@@ -157,18 +167,42 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       void runReceiveLoop(adapter, dispatcher, controller.signal, log);
     }
 
+    // The built-in `ask` tool opens a dialog in the terminal: no person in the chat can answer it,
+    // and the run would wait for ever. It is blocked; the model asks through `reply` instead.
+    pi.on("tool_call", (event) => {
+      if (event.toolName !== ASK_TOOL_NAME) {
+        return undefined;
+      }
+      return { block: true, reason: ASK_BLOCKED_REASON };
+    });
+
     pi.registerTool({
       name: REPLY_TOOL_NAME,
       label: "Reply to service",
       // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
       loadMode: "essential",
       description:
-        "Send a reply to an external message. Pass the messageId shown with that message. Only messageIds received in this session are accepted.",
+        "Send a reply to an external message. Pass the messageId shown with that message. Only messageIds received in this session are accepted. To ask the person something, add question: its text, options for a single choice, allowText for a free answer (options, allowText, or both). Their answer arrives later as a new message; do not wait for it in this call.",
       parameters: jsonSchemaParameters({
         type: "object",
         properties: {
           messageId: { type: "string", minLength: 1, maxLength: 128 },
           text: { type: "string", minLength: 1, maxLength: config.limits.maxTextLength },
+          question: {
+            type: "object",
+            properties: {
+              text: { type: "string", minLength: 1, maxLength: QUESTION_MAX_TEXT_LENGTH },
+              options: {
+                type: "array",
+                minItems: 1,
+                maxItems: QUESTION_MAX_OPTIONS,
+                items: { type: "string", minLength: 1, maxLength: QUESTION_MAX_OPTION_LENGTH },
+              },
+              allowText: { type: "boolean" },
+            },
+            required: ["text"],
+            additionalProperties: false,
+          },
         },
         required: ["messageId", "text"],
         additionalProperties: false,
@@ -179,8 +213,16 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         if (!parsed.ok) {
           return textResult(`Reply rejected: ${parsed.reason}.`);
         }
-        const result = await dispatcher.reply(parsed.value.messageId, parsed.value.text);
-        return textResult(result.ok ? "Reply sent." : `Reply not sent: ${result.reason}.`);
+        const { messageId, text, question } = parsed.value;
+        const result = await dispatcher.reply(messageId, text, question);
+        if (!result.ok) {
+          return textResult(`Reply not sent: ${result.reason}.`);
+        }
+        return textResult(
+          result.questionRefused === undefined
+            ? "Reply sent."
+            : `Reply sent, but its question was not shown: ${result.questionRefused}.`,
+        );
       },
     });
 

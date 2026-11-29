@@ -11,6 +11,7 @@ import {
   formatForSession,
   type InboundEvent,
   type MessageEvent,
+  type ReplyQuestion,
 } from "./protocol.js";
 import { NO_REPLY_REASON, type Segment } from "./turn.js";
 
@@ -53,7 +54,11 @@ export interface DispatcherOptions {
   readonly beforeOutcome?: (messageId: string) => Promise<void> | undefined;
 }
 
-export type ReplyResult = { ok: true } | { ok: false; reason: string };
+/**
+ * The outcome of a reply. `questionRefused`: the reply was accepted, its question was not shown,
+ * for the reason the service gave (cleaned: one line, secrets hidden).
+ */
+export type ReplyResult = { ok: true; questionRefused?: string } | { ok: false; reason: string };
 
 const MAX_REMEMBERED = 1000;
 
@@ -133,7 +138,7 @@ export class Dispatcher {
     });
   }
 
-  async reply(messageId: string, text: string): Promise<ReplyResult> {
+  async reply(messageId: string, text: string, question?: ReplyQuestion): Promise<ReplyResult> {
     const conversation = this.#conversationOf.get(messageId);
     if (conversation === undefined) {
       return { ok: false, reason: "unknown messageId" };
@@ -142,16 +147,23 @@ export class Dispatcher {
     if (adapter === undefined) {
       return { ok: false, reason: "replies are not configured" };
     }
-    const reply = buildReply(conversation, messageId, text, {
-      messageId: this.#newId(),
-      at: this.#now(),
-    });
+    const reply = buildReply(
+      conversation,
+      messageId,
+      text,
+      { messageId: this.#newId(), at: this.#now() },
+      question,
+    );
     await this.#outcomeIsNext(messageId);
     try {
-      await adapter.reply(reply);
+      const receipt = await adapter.reply(reply);
       this.#answered.add(messageId);
       this.#waiting.delete(messageId);
-      return { ok: true };
+      const refused =
+        question !== undefined && typeof receipt?.questionRefused === "string"
+          ? (cleanReason(receipt.questionRefused) ?? "no reason given")
+          : undefined;
+      return refused === undefined ? { ok: true } : { ok: true, questionRefused: refused };
     } catch (error) {
       const detail =
         error instanceof AdapterError ? error.message : `the request failed (${errorName(error)})`;
@@ -358,7 +370,7 @@ export class Dispatcher {
       attribution: event.attribution,
     };
     try {
-      await this.#options.session.send(formatForSession(event), options);
+      await this.#options.session.send(formatForSession(event, config.context.include), options);
     } catch (error) {
       this.#options.log(`message ${event.messageId} was not admitted (${errorName(error)})`);
       return "rejected";

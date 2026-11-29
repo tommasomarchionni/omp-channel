@@ -14,6 +14,27 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
   piece is sent before the reply or the failure report. They are sent when the transport takes
   them; `reports.reasoning: false` turns them off.
 
+## [0.6.0] - 2026-11-29
+
+### Added
+
+- Questions for the person: the `reply` tool accepts an optional `question` (text, up to six options,
+  and whether a free answer is allowed). The service decides how it is shown and answered.
+
+## [0.5.0] - 2026-11-29
+
+### Added
+
+- Questions to the chat: the built-in `ask` tool is blocked, because it opens a dialog in the terminal
+  that nobody in the chat can answer. The model receives the reason and asks the question as text
+  with the `reply` tool.
+
+## [0.4.0] - 2026-11-27
+
+### Added
+
+- Message context: an optional `context` object of the message, shown to the model for the keys listed in `context.include`
+
 ## [0.3.0] - 2026-11-27
 
 ### Added
