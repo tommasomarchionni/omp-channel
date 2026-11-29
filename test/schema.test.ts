@@ -101,6 +101,16 @@ describe("published JSON Schemas", () => {
     };
     assert.equal(validateReply(reply), true, JSON.stringify(validateReply.errors));
     assert.equal(validateReply({ ...reply, replyTo: undefined }), false);
+    const question = { text: "Which?", options: ["A", "B"], allowText: true };
+    assert.equal(validateReply({ ...reply, question }), true, JSON.stringify(validateReply.errors));
+    assert.equal(validateReply({ ...reply, question: { text: "Why?", allowText: true } }), true);
+    assert.equal(validateReply({ ...reply, question: { text: "Which?" } }), false);
+    assert.equal(validateReply({ ...reply, question: { ...question, extra: 1 } }), false);
+    assert.equal(
+      validateReply({ ...reply, question: { ...question, options: ["A", "A"] } }),
+      false,
+    );
+    assert.equal(validateReply({ ...reply, question: { ...question, text: "a\nb" } }), false);
     const status = {
       type: "status",
       conversationId: "conv-1",

@@ -5,7 +5,13 @@ import { createHttpAdapter } from "./http-adapter.js";
 import { loadAdapterModule } from "./module-adapter.js";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 
-export { type ChannelAdapter, type Delivery, AdapterError, isChannelAdapter } from "./adapter.js";
+export {
+  type ChannelAdapter,
+  type Delivery,
+  type ReplyReceipt,
+  AdapterError,
+  isChannelAdapter,
+} from "./adapter.js";
 export { type ChannelConfig, ConfigError, loadConfig, parseServiceUrl } from "./config.js";
 export { createChannelExtension, REPLY_TOOL_NAME } from "./extension.js";
 export { createHttpAdapter } from "./http-adapter.js";
@@ -16,12 +22,17 @@ export {
   formatForSession,
   parseInboundEvent,
   parseMcpNotification,
+  parseQuestion,
   parseReplyInput,
+  QUESTION_MAX_OPTION_LENGTH,
+  QUESTION_MAX_OPTIONS,
+  QUESTION_MAX_TEXT_LENGTH,
   type InboundEvent,
   type MessageEvent,
   type ActivityState,
   type OutboundActivity,
   type OutboundReply,
+  type ReplyQuestion,
   type OutboundStatus,
 } from "./protocol.js";
 

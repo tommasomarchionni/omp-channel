@@ -1,4 +1,4 @@
-import { AdapterError, type ChannelAdapter, type Delivery } from "./adapter.js";
+import { AdapterError, type ChannelAdapter, type Delivery, type ReplyReceipt } from "./adapter.js";
 import type { PollConfig, ServiceConfig } from "./config.js";
 import {
   type InboundEvent,
@@ -159,8 +159,15 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       }
     },
 
-    async reply(reply: OutboundReply): Promise<void> {
-      await request("POST", service.paths.replies, reply, undefined);
+    async reply(reply: OutboundReply): Promise<ReplyReceipt | undefined> {
+      const response = await request("POST", service.paths.replies, reply, undefined);
+      // A service may say that the question of the reply was not shown; any other body is ignored.
+      const body: unknown = await response.json().catch(() => undefined);
+      const refused =
+        typeof body === "object" && body !== null
+          ? (body as { questionRefused?: unknown }).questionRefused
+          : undefined;
+      return typeof refused === "string" ? { questionRefused: refused } : undefined;
     },
 
     async ack(deliveryId: string): Promise<void> {

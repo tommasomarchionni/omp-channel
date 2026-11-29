@@ -9,6 +9,7 @@ import {
   messageIdsIn,
   parseInboundEvent,
   parseMcpNotification,
+  parseQuestion,
   parseReplyInput,
 } from "../src/protocol.js";
 
@@ -316,6 +317,54 @@ describe("parseReplyInput", () => {
     assert.equal(parseReplyInput({ messageId: "m-1", text: "" }).ok, false);
     assert.equal(parseReplyInput({ messageId: "m-1", text: "x".repeat(4001) }).ok, false);
   });
+
+  it("accepts a question with options and a free answer, trimmed", () => {
+    assert.deepEqual(
+      parseReplyInput({
+        messageId: "m-1",
+        text: "Before I stop it:",
+        question: { text: " Which environment? ", options: ["Test", " Staging"], allowText: true },
+      }),
+      {
+        ok: true,
+        value: {
+          messageId: "m-1",
+          text: "Before I stop it:",
+          question: { text: "Which environment?", options: ["Test", "Staging"], allowText: true },
+        },
+      },
+    );
+    assert.deepEqual(parseQuestion({ text: "Why?", allowText: true }), {
+      ok: true,
+      value: { text: "Why?", allowText: true },
+    });
+  });
+
+  it("rejects a malformed question", () => {
+    const reply = (question: unknown) => parseReplyInput({ messageId: "m-1", text: "x", question });
+    const reasons = [
+      reply("Which?"),
+      reply({ text: "Which?" }),
+      reply({ text: "Which?", allowText: false }),
+      reply({ text: "", options: ["a"] }),
+      reply({ text: "x".repeat(301), options: ["a"] }),
+      reply({ text: "Two\nlines", options: ["a"] }),
+      reply({ text: "Which?", options: [] }),
+      reply({ text: "Which?", options: ["a", "b", "c", "d", "e", "f", "g"] }),
+      reply({ text: "Which?", options: ["x".repeat(81)] }),
+      reply({ text: "Which?", options: ["a", "a "] }),
+      reply({ text: "Which?", options: [1] }),
+      reply({ text: "Which?", options: ["a"], allowText: "yes" }),
+      reply({ text: "Which?", options: ["a"], html: "<b>" }),
+    ];
+    for (const result of reasons) {
+      assert.equal(result.ok, false, JSON.stringify(result));
+    }
+    assert.deepEqual(reply({ text: "Which?", options: ["a"], html: "<b>" }), {
+      ok: false,
+      reason: "unexpected field question.html",
+    });
+  });
 });
 
 describe("outbound builders", () => {
@@ -332,6 +381,18 @@ describe("outbound builders", () => {
       text: "answer",
       at: "2026-11-26T10:00:00.000Z",
     });
+  });
+
+  it("builds a reply that carries its question", () => {
+    const question = { text: "Which?", options: ["A", "B"] };
+    const reply = buildReply(
+      "conv-1",
+      "msg-1",
+      "answer",
+      { messageId: "r-1", at: new Date("2026-11-26T10:00:00Z") },
+      question,
+    );
+    assert.deepEqual(reply.question, question);
   });
 
   it("builds a status report", () => {

@@ -251,7 +251,9 @@ Environment variables:
 - **Replies are limited.** The `reply` tool accepts only a `messageId` that was delivered in the
   current session.
 - **Questions go to the chat.** The built-in `ask` tool opens a dialog in the terminal that no one in
-  the chat can answer, so it is blocked; the model asks the question as text with `reply` instead.
+  the chat can answer, so it is blocked; the model asks through `reply` instead, with a `question`
+  (one line, up to 6 options and/or a free answer, docs/protocol.md section 7.1). The answer comes
+  back as a new message.
 - **Activity says little.** An activity report holds the tool name and the stated intent, never
   commands, arguments or results as such. Secrets, paths, addresses and quoted argument values are
   taken out of the intent; it is still text written by the model. See
