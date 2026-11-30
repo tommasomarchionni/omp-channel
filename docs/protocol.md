@@ -359,6 +359,10 @@ Every message the agent took ends with exactly one outcome that the service rece
 | Oh My Pi closes while a message is open                       | `failure`: `The agent was closed before it answered` (one attempt)                                             |
 | Oh My Pi retries, or background work will continue the run    | nothing yet                                                                                                    |
 
+A message counts for the end of a run from the moment it enters the session. A compaction that
+drops it before the run ends changes nothing: it gets the same outcome. A message that is still
+queued waits for its own turn.
+
 A process that is killed, or a machine that loses power or network for good, sends nothing: a
 service should show that the agent is not connected.
 

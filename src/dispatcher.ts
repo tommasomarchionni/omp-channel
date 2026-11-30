@@ -13,7 +13,7 @@ import {
   type MessageEvent,
   type ReplyQuestion,
 } from "./protocol.js";
-import { NO_REPLY_REASON, type Segment } from "./turn.js";
+import { inboundIds, NO_REPLY_REASON, type Segment } from "./turn.js";
 
 /** What happened to an inbound event. The outcomes marked as acknowledged may be acked. */
 export type AdmitOutcome =
@@ -96,6 +96,8 @@ export class Dispatcher {
   readonly #settling = new Set<string>();
   /** Admitted messages that have neither a reply nor a report yet, oldest first. */
   readonly #waiting = new Set<string>();
+  /** Message ids that have entered the session, oldest first. */
+  readonly #entered = new RecentSet(MAX_REMEMBERED);
 
   constructor(options: DispatcherOptions) {
     this.#options = options;
@@ -108,6 +110,18 @@ export class Dispatcher {
   /** The conversation of a message that has no reply or report yet, undefined otherwise. */
   conversationOfOpen(messageId: string): string | undefined {
     return this.#isOpen(messageId) ? this.#conversationOf.get(messageId) : undefined;
+  }
+
+  /** A message entered the session: it is remembered even if a compaction removes it later. */
+  heard(message: unknown): void {
+    for (const messageId of inboundIds(message)) {
+      this.#entered.add(messageId);
+    }
+  }
+
+  /** The messages that entered the session and have no reply or report yet, oldest first. */
+  get enteredOpenMessages(): string[] {
+    return this.#entered.values().filter((messageId) => this.#isOpen(messageId));
   }
 
   submit(event: InboundEvent, deliveryId?: string): Promise<AdmitOutcome> {
@@ -413,6 +427,11 @@ class RecentSet {
 
   has(value: string): boolean {
     return this.#values.has(value);
+  }
+
+  /** Oldest first. */
+  values(): string[] {
+    return [...this.#values];
   }
 
   delete(value: string): void {

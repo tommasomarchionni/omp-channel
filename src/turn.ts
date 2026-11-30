@@ -9,8 +9,16 @@ export interface RunEnd {
   readonly willContinue?: boolean | undefined;
   /** True when background work that will continue the run is still going. */
   readonly awaitingAsyncWork?: boolean | undefined;
-  /** The session messages when the run ended. */
+  /** The session messages when the run ended. A compaction drops the oldest ones. */
   readonly messages?: readonly unknown[] | undefined;
+}
+
+/** The channel messages a session message carries: none unless the agent was given it as input. */
+export function inboundIds(message: unknown): string[] {
+  if (!isRecord(message) || (message.role !== "user" && message.role !== "developer")) {
+    return [];
+  }
+  return textsOf(message.content).flatMap(messageIdsIn);
 }
 
 /** Fixed texts a service receives when there is no answer of the model to send. */
@@ -38,18 +46,23 @@ export interface Segment {
  * that Oh My Pi continues (a retry, or background work that has not ended in an error) and for a
  * run without channel messages. The messages are the whole session, so the caller drops those
  * that already have a reply or a report.
+ *
+ * `entered` names the channel messages that entered the session and may still be open, oldest
+ * first. Those a compaction removed from `messages` belong to the first answer that is left.
  */
-export function segmentsOf(end: RunEnd): Segment[] {
+export function segmentsOf(end: RunEnd, entered: readonly string[] = []): Segment[] {
   if (end.willContinue === true) {
     return [];
   }
   const segments: Segment[] = [];
-  let ids: string[] = [];
+  const messages = (end.messages ?? []).filter(isRecord);
+  const present = new Set(messages.flatMap(inboundIds));
+  let ids: string[] = entered.filter((id) => !present.has(id));
   // The last assistant message after the last completed answer and the last message to answer.
   let last: Record<string, unknown> | undefined;
-  for (const message of (end.messages ?? []).filter(isRecord)) {
+  for (const message of messages) {
     if (message.role === "user" || message.role === "developer") {
-      ids.push(...textsOf(message.content).flatMap(messageIdsIn));
+      ids.push(...inboundIds(message));
       // An end seen before this message says nothing about it.
       last = undefined;
     } else if (message.role === "assistant") {
