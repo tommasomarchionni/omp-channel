@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Fixed
+
+- A message removed from the session by a compaction is closed at the end of the run like any
+  other: the final text of the model becomes its reply, or a failure is reported. Before, the
+  service kept showing the agent at work.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

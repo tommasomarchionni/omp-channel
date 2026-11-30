@@ -297,6 +297,101 @@ describe("a turn that ends in an error or is stopped", () => {
   });
 });
 
+describe("a run whose session was compacted", () => {
+  /** What is left of the session when a compaction dropped the oldest messages. */
+  const summary = { role: "compactionSummary", summary: "Earlier work, summarized." };
+  const answered = (text: string, stopReason = "stop") => ({
+    role: "assistant",
+    stopReason,
+    content: text === "" ? [] : [{ type: "text", text }],
+  });
+
+  async function compacted(options: Parameters<typeof adapterWith>[0] = {}) {
+    const service = adapterWith(options);
+    const harness = await start(service.adapter);
+    const prompts = harness.pi.sent.map((prompt) => ({
+      role: "user",
+      content: [{ type: "text", text: prompt.content }],
+    }));
+    /** Oh My Pi puts the message of that position into the session. */
+    const enter = (index: number) =>
+      harness.pi.lifecycle("message_start", fakeContext(), { message: prompts[index] });
+    const finish = async (messages: unknown[], extra: { willContinue?: boolean } = {}) => {
+      harness.pi.lifecycle("agent_end", fakeContext(), { ...extra, messages });
+      await flush();
+      await flush();
+    };
+    return { service, ...harness, prompts, enter, finish };
+  }
+
+  it("sends the final text as the reply of a message the compaction removed", async () => {
+    const { service, enter, finish } = await compacted();
+    enter(0);
+    await finish([summary, answered("The pull request is open.")]);
+    assert.deepEqual(
+      service.replies.map((reply) => [reply.replyTo, reply.text]),
+      [["m1", "The pull request is open."]],
+    );
+    assert.equal(service.statuses.at(-1)?.status, "free");
+  });
+
+  it("closes it at the final end of a run that went on after the compaction", async () => {
+    const { service, enter, finish, prompts } = await compacted();
+    enter(0);
+    await finish([prompts[0], answered("", "error")], { willContinue: true });
+    await finish([summary, answered("Done.")]);
+    assert.deepEqual(
+      service.replies.map((reply) => reply.replyTo),
+      ["m1"],
+    );
+  });
+
+  it("reports a removed message when the model wrote no text", async () => {
+    const { service, enter, finish } = await compacted();
+    enter(0);
+    await finish([summary, answered("")]);
+    assert.equal(service.failures[0]?.replyTo, "m1");
+    assert.equal(service.failures[0]?.reason, NO_REPLY_REASON);
+  });
+
+  it("gives the text to the newer message that is left and a note to the removed one", async () => {
+    const { service, enter, finish, prompts } = await compacted({ messages: ["m1", "m2"] });
+    enter(0);
+    enter(1);
+    await finish([summary, prompts[1], answered("both done")]);
+    assert.deepEqual(
+      service.replies.map((reply) => [reply.replyTo, reply.text]),
+      [
+        ["m2", "both done"],
+        ["m1", ANSWERED_LATER_TEXT],
+      ],
+    );
+  });
+
+  it("leaves a message that is still queued for its own turn", async () => {
+    const { service, enter, finish } = await compacted({ messages: ["m1", "m2"] });
+    enter(0);
+    await finish([summary, answered("first done")]);
+    assert.deepEqual(
+      service.replies.map((reply) => reply.replyTo),
+      ["m1"],
+    );
+    assert.deepEqual(service.failures, []);
+  });
+
+  it("sends nothing more for a removed message that already has its reply", async () => {
+    const { service, enter, finish, answer } = await compacted();
+    enter(0);
+    await answer("m1", "here");
+    await finish([summary, answered("Reply sent.")]);
+    assert.deepEqual(
+      service.replies.map((reply) => reply.text),
+      ["here"],
+    );
+    assert.deepEqual(service.failures, []);
+  });
+});
+
 describe("a session that goes away", () => {
   for (const [event, reason] of [
     ["session_shutdown", CLOSED_REASON],

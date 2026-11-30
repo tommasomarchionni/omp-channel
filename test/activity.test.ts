@@ -316,7 +316,6 @@ describe("activity reports", () => {
     assert.equal(configured.pi.listensTo("tool_execution_start"), false);
     const without = await start(adapterWith({ hook: false }).adapter);
     assert.equal(without.pi.listensTo("tool_execution_start"), false);
-    assert.equal(without.pi.listensTo("message_start"), false);
   });
 
   it("are on by default", () => {

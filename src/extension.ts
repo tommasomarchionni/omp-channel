@@ -102,6 +102,9 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       pi.on("message_update", (event) => reports.update(event.assistantMessageEvent));
       reasoning = reports;
     }
+    // A compaction can drop a message from the session before the run ends: note each one here.
+    pi.on("message_start", (event) => dispatcher.heard(event.message));
+
     // Counts the runs, so the end of an old one never marks free a newer one.
     let runs = 0;
 
@@ -140,7 +143,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       }
       const run = runs;
       // The answers go first: a service that hears "free" has already received them.
-      void dispatcher.settle(segmentsOf(event)).finally(() => {
+      void dispatcher.settle(segmentsOf(event, dispatcher.enteredOpenMessages)).finally(() => {
         if (run === runs) {
           dispatcher.setStatus("free");
         }
