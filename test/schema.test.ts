@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { buildFailure, parseInboundEvent } from "../src/protocol.js";
+import {
+  buildFailure,
+  buildReply,
+  IMAGE_MAX_ALT_LENGTH,
+  IMAGE_MAX_BYTES,
+  parseInboundEvent,
+} from "../src/protocol.js";
 import { cleanReason, MAX_REASON_LENGTH } from "../src/redact.js";
 
 const load = (name: string) =>
@@ -119,5 +125,36 @@ describe("published JSON Schemas", () => {
     };
     assert.equal(validateStatus(status), true, JSON.stringify(validateStatus.errors));
     assert.equal(validateStatus({ ...status, status: "busy" }), false);
+  });
+
+  it("validate a reply with images", () => {
+    const image = { mediaType: "image/png", data: "iVBORw0KGgo=", alt: "A chart" };
+    const reply = buildReply("conv-1", "msg-1", "x", { messageId: "r-1", at: new Date() });
+    const withImages = (...images: unknown[]) => ({ ...reply, images });
+    const longest = Buffer.alloc(IMAGE_MAX_BYTES).toString("base64");
+    for (const valid of [
+      withImages(image),
+      withImages(image, image, image, image),
+      withImages({ mediaType: "image/jpeg", data: longest }),
+      withImages({ mediaType: "image/webp", data: "AA==", alt: "x".repeat(IMAGE_MAX_ALT_LENGTH) }),
+    ]) {
+      assert.equal(validateReply(valid), true, JSON.stringify(validateReply.errors));
+    }
+    for (const invalid of [
+      withImages(),
+      withImages(image, image, image, image, image),
+      withImages({ ...image, mediaType: "image/gif" }),
+      withImages({ ...image, data: "" }),
+      withImages({ ...image, data: "not base64!" }),
+      withImages({ ...image, data: `${longest}AAAA` }),
+      withImages({ ...image, alt: "" }),
+      withImages({ ...image, alt: "x".repeat(IMAGE_MAX_ALT_LENGTH + 1) }),
+      withImages({ ...image, alt: "a\nb" }),
+      withImages({ ...image, alt: "a\u2028b" }),
+      withImages({ ...image, path: "/tmp/a.png" }),
+      withImages({ mediaType: "image/png" }),
+    ]) {
+      assert.equal(validateReply(invalid), false, JSON.stringify(invalid).slice(0, 200));
+    }
   });
 });

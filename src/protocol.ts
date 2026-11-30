@@ -82,6 +82,35 @@ export interface ReplyQuestion {
   readonly allowText?: boolean;
 }
 
+/** At most this many images go with a reply. */
+export const REPLY_MAX_IMAGES = 4;
+/** An image is at most this many bytes (5 MiB), before the base64 encoding. */
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** The alternative text of an image has at most this many characters. */
+export const IMAGE_MAX_ALT_LENGTH = 200;
+
+export type ImageMediaType = "image/png" | "image/jpeg" | "image/webp";
+
+/** A picture that goes with a reply: its bytes in base64, and a text that says what it shows. */
+export interface ReplyImage {
+  /** Taken from the content of the file, never from its name. */
+  readonly mediaType: ImageMediaType;
+  readonly data: string;
+  readonly alt?: string;
+}
+
+/** An image of a reply that was not shown: its 0-based place in `images`, and why. */
+export interface ImageRefusal {
+  readonly index: number;
+  readonly reason: string;
+}
+
+/** What a service says about the images of a reply it accepted. */
+export interface ImagesReceipt {
+  readonly shown: number;
+  readonly refused?: readonly ImageRefusal[];
+}
+
 /** Outbound reply, sent to the service. `replyTo` is the messageId being answered. */
 export interface OutboundReply {
   readonly type: "reply";
@@ -92,6 +121,8 @@ export interface OutboundReply {
   readonly text: string;
   /** A question for the person, shown with the reply. Optional. */
   readonly question?: ReplyQuestion;
+  /** One to REPLY_MAX_IMAGES pictures, shown with the reply. Optional. */
+  readonly images?: readonly ReplyImage[];
   readonly at: string;
 }
 
@@ -400,6 +431,89 @@ export function parseQuestion(raw: unknown): ParseResult<ReplyQuestion> {
   };
 }
 
+const IMAGE_FIELDS = ["path", "alt"];
+const MAX_PATH_LENGTH = 4096;
+
+/**
+ * An image as the model asks for it in the reply tool: the path of a file and an optional
+ * alternative text (one line, trimmed, without control characters).
+ */
+export function parseImageInput(raw: unknown): ParseResult<{ path: string; alt?: string }> {
+  if (!isRecord(raw)) {
+    return fail("each image must be an object with a path");
+  }
+  if (Object.keys(raw).some((key) => !IMAGE_FIELDS.includes(key))) {
+    return fail("an image may have only path and alt");
+  }
+  const { path } = raw;
+  if (
+    typeof path !== "string" ||
+    path.length === 0 ||
+    path.length > MAX_PATH_LENGTH ||
+    path.includes("\u0000")
+  ) {
+    return fail(`path must be a string of 1 to ${MAX_PATH_LENGTH} characters`);
+  }
+  if (raw.alt === undefined) {
+    return { ok: true, value: { path } };
+  }
+  const alt = parseLine(raw.alt, "alt", IMAGE_MAX_ALT_LENGTH);
+  if (!alt.ok) {
+    return alt;
+  }
+  // The Unicode line and paragraph separators break a line too.
+  if (/[\u2028\u2029]/.test(alt.value)) {
+    return fail("alt must be one line without control characters");
+  }
+  return { ok: true, value: { path, alt: alt.value } };
+}
+
+const SIGNATURES: ReadonlyArray<readonly [ImageMediaType, ReadonlyArray<[number, string]>]> = [
+  ["image/png", [[0, "\x89PNG\r\n\x1a\n"]]],
+  ["image/jpeg", [[0, "\xff\xd8\xff"]]],
+  [
+    "image/webp",
+    [
+      [0, "RIFF"],
+      [8, "WEBP"],
+    ],
+  ],
+];
+
+/** The type of an image by its first bytes. Undefined: not PNG, JPEG or WebP. */
+export function imageMediaType(bytes: Uint8Array): ImageMediaType | undefined {
+  return SIGNATURES.find(([, parts]) =>
+    parts.every(([offset, text]) =>
+      [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0)),
+    ),
+  )?.[0];
+}
+
+/**
+ * The `images` part of the answer to a reply. It comes from a service: anything that does not have
+ * the shape is left out, and undefined means that nothing was said about the images.
+ */
+export function parseImagesReceipt(raw: unknown): ImagesReceipt | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const { shown, refused } = raw;
+  if (typeof shown !== "number" || !Number.isInteger(shown) || shown < 0) {
+    return undefined;
+  }
+  if (!Array.isArray(refused)) {
+    return { shown };
+  }
+  return {
+    shown,
+    refused: refused.flatMap((item: unknown) =>
+      isRecord(item) && typeof item.index === "number"
+        ? [{ index: item.index, reason: typeof item.reason === "string" ? item.reason : "" }]
+        : [],
+    ),
+  };
+}
+
 /** One line of text: trimmed, 1 to `max` characters, no control characters at all. */
 function parseLine(value: unknown, name: string, max: number): ParseResult<string> {
   if (typeof value !== "string") {
@@ -422,6 +536,7 @@ export function buildReply(
   text: string,
   reply: { messageId: string; at: Date },
   question?: ReplyQuestion,
+  images: readonly ReplyImage[] = [],
 ): OutboundReply {
   return {
     type: "reply",
@@ -430,6 +545,7 @@ export function buildReply(
     replyTo,
     text,
     ...(question === undefined ? {} : { question }),
+    ...(images.length === 0 ? {} : { images }),
     at: reply.at.toISOString(),
   };
 }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import ompChannel from "../src/index.js";
-import { fakePi, resultText } from "./helpers.js";
+import { fakeContext, fakePi, PNG_BYTES, resultText } from "./helpers.js";
 
 /** Local stand-in for a service: loopback only, no external host is contacted. */
 function startService(key: string) {
@@ -120,12 +120,29 @@ describe("HTTP transport end to end (loopback service)", () => {
       pi.lifecycle("agent_start");
       const result = await pi
         .tool("reply")
-        .execute("call-1", { messageId: "m1", text: "Hi there" }, undefined, undefined, {
-          hasUI: false,
-          isIdle: () => true,
-          abort: () => undefined,
-        } as unknown as Parameters<ReturnType<typeof pi.tool>["execute"]>[4]);
+        .execute(
+          "call-1",
+          { messageId: "m1", text: "Hi there" },
+          undefined,
+          undefined,
+          fakeContext(),
+        );
       assert.equal(resultText(result), "Reply sent.");
+      // This service does not know images: it takes the reply and says nothing about them.
+      writeFileSync(join(directory, "chart.png"), PNG_BYTES);
+      const withImage = await pi
+        .tool("reply")
+        .execute(
+          "call-2",
+          { messageId: "m1", text: "The chart", images: [{ path: "chart.png", alt: "Chart" }] },
+          undefined,
+          undefined,
+          fakeContext({ cwd: directory }),
+        );
+      assert.match(
+        resultText(withImage),
+        /^Reply sent, but not every image was shown: image 1: the service did not confirm/,
+      );
       pi.lifecycle("agent_end");
       await waitFor(() => service.statuses.length === 2, "two status reports");
 
@@ -133,6 +150,10 @@ describe("HTTP transport end to end (loopback service)", () => {
       assert.equal(reply.replyTo, "m1");
       assert.equal(reply.conversationId, "c1");
       assert.equal(reply.text, "Hi there");
+      assert.equal(Object.hasOwn(reply, "images"), false);
+      assert.deepEqual((service.replies[1] as { images: unknown }).images, [
+        { mediaType: "image/png", data: PNG_BYTES.toString("base64"), alt: "Chart" },
+      ]);
       assert.deepEqual(
         (service.statuses as { status: string }[]).map((item) => item.status),
         ["working", "free"],

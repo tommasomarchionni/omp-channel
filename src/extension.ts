@@ -13,19 +13,27 @@ import {
   CLOSED_REASON,
   Dispatcher,
   SWITCHED_REASON,
+  type ReplyResult,
   type SessionPort,
 } from "./dispatcher.js";
+import { type LoadedImages, loadReplyImages, NO_IMAGES } from "./images.js";
 import {
+  IMAGE_MAX_ALT_LENGTH,
+  IMAGE_MAX_BYTES,
   QUESTION_MAX_OPTION_LENGTH,
   QUESTION_MAX_OPTIONS,
   QUESTION_MAX_TEXT_LENGTH,
   parseMcpNotification,
   parseReplyInput,
+  REPLY_MAX_IMAGES,
 } from "./protocol.js";
 import { jsonSchemaParameters } from "./tool-schema.js";
 import { segmentsOf } from "./turn.js";
 
 export const REPLY_TOOL_NAME = "reply";
+const REPLY_DESCRIPTION =
+  "Send a reply to an external message. Pass the messageId shown with that message. Only messageIds received in this session are accepted. To ask the person something, add question: its text, options for a single choice, allowText for a free answer (options, allowText, or both). Their answer arrives later as a new message; do not wait for it in this call.";
+const IMAGES_DESCRIPTION = ` To show pictures, add images: up to ${REPLY_MAX_IMAGES} PNG, JPEG or WebP files of at most ${IMAGE_MAX_BYTES / (1024 * 1024)} MiB each, from the working folder or a temporary folder. A path in the text shows the person nothing. The result names the images that were not shown; the text is sent anyway.`;
 /** The built-in tool of Oh My Pi that asks the person in the terminal. */
 export const ASK_TOOL_NAME = "ask";
 export const ASK_BLOCKED_REASON =
@@ -184,8 +192,9 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       label: "Reply to service",
       // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
       loadMode: "essential",
-      description:
-        "Send a reply to an external message. Pass the messageId shown with that message. Only messageIds received in this session are accepted. To ask the person something, add question: its text, options for a single choice, allowText for a free answer (options, allowText, or both). Their answer arrives later as a new message; do not wait for it in this call.",
+      description: config.replies.images
+        ? `${REPLY_DESCRIPTION}${IMAGES_DESCRIPTION}`
+        : REPLY_DESCRIPTION,
       parameters: jsonSchemaParameters({
         type: "object",
         properties: {
@@ -206,6 +215,19 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
             required: ["text"],
             additionalProperties: false,
           },
+          // No limit here: Oh My Pi would reject the whole call, and a refused image must not
+          // keep the text from being sent. Declared also when images are turned off, because
+          // Oh My Pi drops an unknown field without telling the model.
+          images: {
+            type: "array",
+            description: config.replies.images
+              ? `Pictures shown with the reply: the path of each file and, as alt, one line of at most ${IMAGE_MAX_ALT_LENGTH} characters that says what it shows.`
+              : "Images are turned off here: leave this out.",
+            items: {
+              type: "object",
+              properties: { path: { type: "string" }, alt: { type: "string" } },
+            },
+          },
         },
         required: ["messageId", "text"],
         additionalProperties: false,
@@ -217,15 +239,15 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
           return textResult(`Reply rejected: ${parsed.reason}.`);
         }
         const { messageId, text, question } = parsed.value;
-        const result = await dispatcher.reply(messageId, text, question);
-        if (!result.ok) {
-          return textResult(`Reply not sent: ${result.reason}.`);
-        }
-        return textResult(
-          result.questionRefused === undefined
-            ? "Reply sent."
-            : `Reply sent, but its question was not shown: ${result.questionRefused}.`,
-        );
+        // No file is read for a reply that cannot leave.
+        const loaded = dispatcher.canReply(messageId)
+          ? await loadReplyImages((params as { images?: unknown }).images, {
+              enabled: config.replies.images,
+              workingFolder: ctx.cwd,
+            })
+          : NO_IMAGES;
+        const result = await dispatcher.reply(messageId, text, question, loaded.images);
+        return textResult(replyResultText(result, loaded));
       },
     });
 
@@ -296,6 +318,44 @@ async function runReceiveLoop(
       log(`receive loop stopped (${error instanceof Error ? error.name : "unknown"})`);
     }
   }
+}
+
+/** What the model is told about its reply. Images are numbered from 1, as it passed them. */
+function replyResultText(result: ReplyResult, loaded: LoadedImages): string {
+  if (!result.ok) {
+    const hint =
+      loaded.images.length === 0
+        ? ""
+        : " The reply carried images: it can be sent again without them.";
+    return `Reply not sent: ${result.reason}.${hint}`;
+  }
+  const refused = [
+    ...loaded.refused,
+    ...(result.images?.refused ?? []).map(({ index, reason }) => ({
+      position: loaded.positions[index],
+      reason,
+    })),
+  ]
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .map(({ position, reason }) =>
+      position === undefined ? reason : `image ${position + 1}: ${reason}`,
+    );
+  const unnamed = result.images?.unnamed ?? 0;
+  if (unnamed > 0) {
+    refused.push(`${unnamed} not named by the service, which gave no reason`);
+  }
+  const notes = [
+    ...(result.questionRefused === undefined
+      ? []
+      : [`its question was not shown: ${result.questionRefused}`]),
+    ...(refused.length === 0 ? [] : [`not every image was shown: ${refused.join("; ")}`]),
+  ].map((note) => `${note}.`);
+  const [first, ...others] = notes;
+  if (first === undefined) {
+    return "Reply sent.";
+  }
+  const rest = others.map((note) => ` ${note.charAt(0).toUpperCase()}${note.slice(1)}`);
+  return `Reply sent, but ${first}${rest.join("")}`;
 }
 
 function textResult(text: string): AgentToolResult {

@@ -6,12 +6,15 @@ import {
   buildStatus,
   DEFAULT_LIMITS,
   formatForSession,
+  imageMediaType,
+  parseImagesReceipt,
   messageIdsIn,
   parseInboundEvent,
   parseMcpNotification,
   parseQuestion,
   parseReplyInput,
 } from "../src/protocol.js";
+import { JPEG_BYTES, PNG_BYTES, WEBP_BYTES } from "./helpers.js";
 
 const message = {
   type: "message",
@@ -402,5 +405,57 @@ describe("outbound builders", () => {
       status: "working",
       at: "2026-11-26T10:00:00.000Z",
     });
+  });
+});
+
+describe("reply images", () => {
+  const report = { messageId: "r-1", at: new Date("2026-11-26T10:00:00Z") };
+
+  it("adds images to a reply only when there are some", () => {
+    const plain = buildReply("c1", "m1", "x", report);
+    assert.deepEqual(buildReply("c1", "m1", "x", report, undefined, []), plain);
+    assert.equal(Object.hasOwn(plain, "images"), false);
+    const images = [{ mediaType: "image/png" as const, data: "iVBORw0KGgo=" }];
+    assert.deepEqual(buildReply("c1", "m1", "x", report, undefined, images), { ...plain, images });
+  });
+
+  it("knows only the signatures of PNG, JPEG and WebP", () => {
+    assert.equal(imageMediaType(PNG_BYTES), "image/png");
+    assert.equal(imageMediaType(JPEG_BYTES), "image/jpeg");
+    assert.equal(imageMediaType(WEBP_BYTES), "image/webp");
+    assert.equal(imageMediaType(Buffer.from("RIFF....AVI LIST")), undefined);
+    assert.equal(imageMediaType(Buffer.from("....WEBP....")), undefined);
+    assert.equal(imageMediaType(JPEG_BYTES.subarray(0, 2)), undefined);
+    assert.equal(imageMediaType(Buffer.alloc(0)), undefined);
+  });
+
+  it("reads the images part of a receipt, and nothing from one that is malformed", () => {
+    assert.deepEqual(parseImagesReceipt({ shown: 1 }), { shown: 1 });
+    assert.deepEqual(
+      parseImagesReceipt({
+        shown: 0,
+        refused: [{ index: 1, reason: "too many", extra: 1 }, { index: 0 }, { index: "0" }, null],
+      }),
+      {
+        shown: 0,
+        refused: [
+          { index: 1, reason: "too many" },
+          { index: 0, reason: "" },
+        ],
+      },
+    );
+    for (const other of [
+      undefined,
+      null,
+      2,
+      "2",
+      [],
+      {},
+      { shown: "1" },
+      { shown: -1 },
+      { shown: 0.5 },
+    ]) {
+      assert.equal(parseImagesReceipt(other), undefined, JSON.stringify(other));
+    }
   });
 });

@@ -161,6 +161,10 @@ Paths are relative to `service.url` and configurable in `service.paths`. Default
 | Activity    | no default path         | activity (section 10)       |
 | Reasoning   | no default path         | reasoning (section 11)      |
 
+A reply with images (section 7.2) is a much larger request, close to 28 MB at the limits: a service
+that takes images must accept a body of that size, and `service.requestTimeoutMs` must be long enough
+to send it.
+
 All calls carry `Authorization: Bearer <key>`. A non-2xx answer is an error. The key is never
 included in a log line, an error message or a tool result.
 
@@ -242,7 +246,7 @@ that implements `ChannelAdapter` (`src/adapter.ts`):
 ```ts
 interface ChannelAdapter {
   receive(signal: AbortSignal): AsyncIterable<{ deliveryId?: string; event: InboundEvent }>;
-  reply(reply: OutboundReply): Promise<void | { questionRefused?: string }>; // required
+  reply(reply: OutboundReply): Promise<void | ReplyReceipt>; // required, sections 7.1 and 7.2
   ack?(deliveryId: string): Promise<void>; // after admission
   status?(status: OutboundStatus): Promise<void>; // best effort
   failure?(failure: OutboundFailure): Promise<void>; // a message got no answer (section 9)
@@ -254,10 +258,14 @@ interface ChannelAdapter {
 }
 ```
 
+`ReplyReceipt` is `{ questionRefused?: string; images?: { shown: number; refused?: { index: number;
+reason: string }[] } }`.
+
 `receive` must stop when `signal` aborts. Yield deliveries in order. Throwing from `reply` means
 the reply was not accepted. Errors must not contain secrets. `reply` may return
 `{ questionRefused: "<reason>" }` when it accepted the reply but did not show its question
-(section 7.1); the reason is cleaned and shown to the model.
+(section 7.1); the reason is cleaned and shown to the model. For a reply with images it returns
+`images` (section 7.2): without it, the model is told that none was shown.
 
 `describe` is optional. The `/channel-status` command shows the transport in use and the text the
 adapter returns. That text is for the person who runs the agent: it must not contain keys or
@@ -324,6 +332,66 @@ not show questions may ignore it.
   `Reply sent, but its question was not shown: <reason>.`
 - Oh My Pi's built-in `ask` tool is blocked: it would open a dialog in the terminal that nobody in
   the chat can answer. The model is told to ask through `reply` with `question` instead.
+
+### 7.2 Images with a reply
+
+The model shows pictures by adding `images` to its `reply` call: a list of `{ "path", "alt" }`, where
+`path` names a file on the agent's machine and `alt` (optional) says what it shows. omp-channel reads
+the files and sends their content. The path is not sent.
+
+```json
+{
+  "type": "reply",
+  "conversationId": "c1",
+  "messageId": "r-7f3a2c10",
+  "replyTo": "m1",
+  "text": "This is the page after the change.",
+  "images": [{ "mediaType": "image/png", "data": "iVBORw0KGgo...", "alt": "The new page" }],
+  "at": "2026-11-26T10:00:00.000Z"
+}
+```
+
+| Field       | Required | Rule                                                                                |
+| ----------- | -------- | ----------------------------------------------------------------------------------- |
+| `mediaType` | yes      | `image/png`, `image/jpeg` or `image/webp`, by the first bytes of the file.          |
+| `data`      | yes      | The file in base64, at most 5 MiB (5242880 bytes) once decoded.                     |
+| `alt`       | no       | One line, 1 to 200 characters after trimming, no control characters or line breaks. |
+
+A reply carries 1 to 4 images. No other field is accepted. A reply without images has no `images`
+field. Only the first bytes decide the type: the file is not decoded, edited or recompressed, so a
+service must treat the content as untrusted, metadata included.
+
+**What the agent refuses.** The first four entries of the list can be sent; each one beyond them is
+refused. A file is also refused when it is outside the allowed folders (section 12), is not a regular
+file, has more than one hard link, is larger than 5 MiB or is not PNG, JPEG or WebP, and when its
+entry or `alt` is not valid. A refused image never holds back the text: the reply is sent with the
+images that passed, or with none, and the model is told each refused image and why.
+
+**What the service answers.** A 2xx answer to a reply with images says what it showed, in a JSON body;
+a module adapter returns the same object:
+
+```json
+{ "images": { "shown": 1, "refused": [{ "index": 1, "reason": "wider than the page allows" }] } }
+```
+
+| Field     | Required | Meaning                                                                                    |
+| --------- | -------- | ------------------------------------------------------------------------------------------ |
+| `shown`   | yes      | How many images of this reply are shown: an integer, 0 or more.                            |
+| `refused` | no       | Those not shown: `index` is the 0-based place in `images` of the reply, `reason` says why. |
+
+- `images` can appear next to `questionRefused`.
+- An answer to a reply with images that has no `images` field, or one without a valid `shown`, counts
+  as **none shown**. This is what a service that does not know images answers: it keeps the text, and
+  the model is told that the images did not arrive.
+- The model is told each reason, cleaned and cut like `questionRefused`. When `shown` and `refused`
+  together are fewer than the images sent, the model is told how many more were left out. A `refused`
+  entry whose `index` is not one of the reply is ignored.
+- A service that cannot take a reply with images at all (a body too large, for example) answers with
+  an error. The model is told that the reply was not sent and that it can send it again without
+  images. omp-channel does not do that on its own.
+
+Images go only with the `reply` tool: the final text sent as a reply (section 9) never carries any.
+`replies.images: false` turns them off: no file is read, and the model is told so if it passes some.
 
 ## 8. Agent status (agent to service)
 
@@ -531,6 +599,22 @@ has no `final` piece ended without one.
 - Inbound text is data from an outside party. It is handed to the model inside an envelope that
   says so, and angle brackets are escaped so the text cannot close the envelope.
 - Inbound events are validated before use. Unknown fields and out-of-range values are rejected.
+- The paths of reply images come from the model, which an outside party can try to steer. A file is
+  sent only from the working folder of the session or a temporary folder of the system (the one the
+  process uses and, except on Windows, `/tmp`), compared by real path: `..` and symbolic links do not
+  lead outside. A folder does not count when it is a file system root, the home folder or a folder
+  above it.
+- What is read is what was checked: the file is opened without following links, and the open file
+  is verified again (a regular file with one hard link, within the size limit, still at its path
+  inside those folders). On macOS the system refuses a link anywhere in the path while opening, and
+  on Linux the path of the open file is read from the system. Elsewhere only the second look at the
+  path protects against a folder swapped while the file is opened. At most one byte more than the
+  limit is read, and the type comes from the content.
+- This limits what the `reply` tool can send. It does not confine an agent that has other tools: one
+  that can copy files can put a picture into an allowed folder, and everything in those folders that
+  is a PNG, JPEG or WebP can be sent, including files other programs left in a shared temporary
+  folder. `replies.images: false` sends no files.
+- No path and no file content is written to a log.
 - The error text of a failed turn is cleaned of known secret shapes before it is sent (section 9).
 - An activity report holds the tool name and the cleaned intent only, never arguments or results
   (section 10).
@@ -547,6 +631,7 @@ new version number.
 ## 14. Not in this contract
 
 - Delivery of messages from the agent to a person without a reply to a message.
-- Attachments and other non-text content.
+- Attachments and other non-text content, apart from the images of a reply (section 7.2). A message
+  from the service to the agent is text only.
 - Multiple concurrent conversations in one agent session.
 - Authentication schemes other than a bearer key. Use an adapter module for anything else.

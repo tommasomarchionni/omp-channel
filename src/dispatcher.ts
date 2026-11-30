@@ -10,7 +10,10 @@ import {
   buildStatus,
   formatForSession,
   type InboundEvent,
+  type ImageRefusal,
   type MessageEvent,
+  parseImagesReceipt,
+  type ReplyImage,
   type ReplyQuestion,
 } from "./protocol.js";
 import { inboundIds, NO_REPLY_REASON, type Segment } from "./turn.js";
@@ -56,9 +59,20 @@ export interface DispatcherOptions {
 
 /**
  * The outcome of a reply. `questionRefused`: the reply was accepted, its question was not shown,
- * for the reason the service gave (cleaned: one line, secrets hidden).
+ * for the reason the service gave (cleaned: one line, secrets hidden). `images`: present when not
+ * every image of the reply was shown.
  */
-export type ReplyResult = { ok: true; questionRefused?: string } | { ok: false; reason: string };
+export type ReplyResult =
+  | { ok: true; questionRefused?: string; images?: ImagesNotShown }
+  | { ok: false; reason: string };
+
+/** The images of a reply that the service did not show. */
+export interface ImagesNotShown {
+  /** Those it named, in the order of the reply, with cleaned reasons. */
+  readonly refused: readonly ImageRefusal[];
+  /** How many more are missing from its count. */
+  readonly unnamed: number;
+}
 
 const MAX_REMEMBERED = 1000;
 
@@ -66,6 +80,8 @@ const MAX_REMEMBERED = 1000;
 const ATTEMPT_DELAYS_MS: readonly number[] = [0, 1_000, 5_000];
 
 /** The reply a message gets when the answer to a later one covers it. */
+export const IMAGE_NOT_CONFIRMED_REASON =
+  "the service did not confirm that it showed it (it may not take images)";
 export const ANSWERED_LATER_TEXT = "Answered together with a later message.";
 export const UNDELIVERED_REASON = "The agent answered, but the answer could not be delivered";
 export const CLOSED_REASON = "The agent was closed before it answered";
@@ -152,7 +168,17 @@ export class Dispatcher {
     });
   }
 
-  async reply(messageId: string, text: string, question?: ReplyQuestion): Promise<ReplyResult> {
+  /** True when a reply to this message can be handed to an adapter. */
+  canReply(messageId: string): boolean {
+    return this.#conversationOf.get(messageId) !== undefined && this.#options.adapter !== undefined;
+  }
+
+  async reply(
+    messageId: string,
+    text: string,
+    question?: ReplyQuestion,
+    images: readonly ReplyImage[] = [],
+  ): Promise<ReplyResult> {
     const conversation = this.#conversationOf.get(messageId);
     if (conversation === undefined) {
       return { ok: false, reason: "unknown messageId" };
@@ -167,6 +193,7 @@ export class Dispatcher {
       text,
       { messageId: this.#newId(), at: this.#now() },
       question,
+      images,
     );
     await this.#outcomeIsNext(messageId);
     try {
@@ -177,7 +204,12 @@ export class Dispatcher {
         question !== undefined && typeof receipt?.questionRefused === "string"
           ? (cleanReason(receipt.questionRefused) ?? "no reason given")
           : undefined;
-      return refused === undefined ? { ok: true } : { ok: true, questionRefused: refused };
+      const notShown = imagesNotShown(receipt?.images, images.length);
+      return {
+        ok: true,
+        ...(refused === undefined ? {} : { questionRefused: refused }),
+        ...(notShown === undefined ? {} : { images: notShown }),
+      };
     } catch (error) {
       const detail =
         error instanceof AdapterError ? error.message : `the request failed (${errorName(error)})`;
@@ -411,6 +443,35 @@ export class Dispatcher {
   #newId(): string {
     return this.#options.newId?.() ?? randomUUID();
   }
+}
+
+/**
+ * Reads what a receipt says about the `sent` images of a reply. A receipt that does not speak of
+ * images comes from a service that does not know them: none was shown. Undefined: all were shown.
+ */
+function imagesNotShown(raw: unknown, sent: number): ImagesNotShown | undefined {
+  if (sent === 0) {
+    return undefined;
+  }
+  const receipt = parseImagesReceipt(raw);
+  if (receipt === undefined) {
+    const refused = Array.from({ length: sent }, (_, index) => ({
+      index,
+      reason: IMAGE_NOT_CONFIRMED_REASON,
+    }));
+    return { refused, unnamed: 0 };
+  }
+  const reasons = new Map<number, string>();
+  for (const { index, reason } of receipt.refused ?? []) {
+    if (Number.isInteger(index) && index >= 0 && index < sent && !reasons.has(index)) {
+      reasons.set(index, cleanReason(reason) ?? "no reason given");
+    }
+  }
+  const refused = [...reasons]
+    .sort(([a], [b]) => a - b)
+    .map(([index, reason]) => ({ index, reason }));
+  const unnamed = Math.max(0, sent - refused.length - receipt.shown);
+  return refused.length === 0 && unnamed === 0 ? undefined : { refused, unnamed };
 }
 
 function errorName(error: unknown): string {

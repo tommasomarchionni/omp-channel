@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- Images with a reply: the `reply` tool accepts `images` (the path of each file and an optional
+  `alt`), and the outbound reply carries them as `images` with `mediaType` and base64 `data`. Up to
+  four PNG, JPEG or WebP files of at most 5 MiB, read only from the working folder of the session and
+  the temporary folders. A refused image never holds back the text. The service says what it showed
+  with `images` in its answer (`ReplyReceipt.images`); without it the model is told that no image was
+  shown. `replies.images: false` turns them off. In TypeScript, a `ChannelConfig` built by hand now
+  needs `replies.images`.
+
 ## [0.7.1] - 2026-11-30
 
 ### Fixed
