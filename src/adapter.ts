@@ -1,4 +1,5 @@
 import type {
+  ImagesReceipt,
   InboundEvent,
   OutboundActivity,
   OutboundFailure,
@@ -17,10 +18,13 @@ export interface Delivery {
 /**
  * What a service may answer to a reply. `questionRefused` says that the reply was accepted but its
  * question was not shown, and why (for example, another question is still waiting for an answer).
- * The text is shown to the model: it must not contain keys or message text.
+ * `images` says how many images of the reply were shown and why others were not; a reply with
+ * images answered without it counts as none shown. The texts are shown to the model: they must not
+ * contain keys or message text.
  */
 export interface ReplyReceipt {
   readonly questionRefused?: string;
+  readonly images?: ImagesReceipt;
 }
 
 /**
@@ -35,7 +39,8 @@ export interface ChannelAdapter {
   receive(signal: AbortSignal): AsyncIterable<Delivery>;
   /**
    * Posts a reply. Throws when the service does not accept it. May return a receipt about the
-   * question of the reply; nothing means the reply and its question were accepted.
+   * question and the images of the reply; nothing means that the reply and its question were
+   * accepted and that no image was shown.
    */
   reply(reply: OutboundReply): Promise<void | ReplyReceipt>;
   /** Acknowledges a delivery once the agent has admitted it. Without it, the service may redeliver. */

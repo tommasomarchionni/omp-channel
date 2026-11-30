@@ -40,6 +40,8 @@ export interface FailuresConfig {
 export interface RepliesConfig {
   /** Send the final text of the model as the reply when it did not use the reply tool. */
   readonly fromFinalText: boolean;
+  /** Let the reply tool send image files with a reply. */
+  readonly images: boolean;
 }
 
 export interface ReportsConfig {

@@ -160,12 +160,17 @@
       "default": {}
     },
     "replies": {
-      "description": "How a message gets its reply when the model does not use the reply tool.",
+      "description": "What goes into a reply, and how a message gets one when the model does not use the reply tool.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "fromFinalText": {
           "description": "Send the final text of the model, with secrets hidden, as the reply.",
+          "type": "boolean",
+          "default": true
+        },
+        "images": {
+          "description": "Let the reply tool send image files (PNG, JPEG, WebP) from the working folder and the temporary folders.",
           "type": "boolean",
           "default": true
         }

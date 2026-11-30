@@ -56,6 +56,32 @@
         { "properties": { "allowText": { "const": true } }, "required": ["allowText"] }
       ]
     },
+    "images": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mediaType", "data"],
+        "properties": {
+          "mediaType": { "enum": ["image/png", "image/jpeg", "image/webp"] },
+          "data": {
+            "description": "The file in base64: at most 5 MiB (5242880 bytes) once decoded.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6990508,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          },
+          "alt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]+$"
+          }
+        }
+      }
+    },
     "at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"

@@ -43,7 +43,9 @@ and the model; omp-channel is the link between them.
 2. The message is handed to the agent as a follow-up, so it waits until the current turn ends if
    the agent is busy. The text is marked as data from an outside party.
 3. The agent answers with the `reply` tool, using the `messageId` of the message. omp-channel posts
-   the reply to the service.
+   the reply to the service. The reply can show up to four images (PNG, JPEG or WebP, 5 MiB each)
+   from the working folder or a temporary folder; the model is told which ones were not shown
+   ([docs/protocol.md](docs/protocol.md), section 7.2).
 4. While a turn runs, omp-channel reports `working` to the service; when the turn ends, `free`. A
    service that takes activity reports also learns which tools the agent is using, and one that
    takes reasoning reports, what the model is thinking.
@@ -214,7 +216,7 @@ the extension and writes the reason (with its path) to stderr.
 | `mcpServer`                | `"omp-channel"`                                                  | MCP server name that may push messages.                                                                               |
 | `service.url`              | none                                                             | Base URL of the service. `https` required; `http` only for loopback.                                                  |
 | `service.keyEnv`           | `"OMP_CHANNEL_KEY"`                                              | Environment variable holding the key (`<keyEnv>_FILE` for a file). Required with `service.url`.                       |
-| `service.requestTimeoutMs` | `10000`                                                          | Timeout of each request.                                                                                              |
+| `service.requestTimeoutMs` | `10000`                                                          | Timeout of each request. Raise it if replies with images are large and the link is slow.                              |
 | `service.paths.*`          | `/messages`, `/messages/ack`, `/replies`, `/status`, `/failures` | Endpoint paths.                                                                                                       |
 | `service.paths.activity`   | none                                                             | Where activity reports are posted. Without it none are sent over HTTP.                                                |
 | `service.paths.reasoning`  | none                                                             | Where reasoning reports are posted. Without it none are sent over HTTP.                                               |
@@ -227,6 +229,7 @@ the extension and writes the reason (with its path) to stderr.
 | `delivery.deliverAs`       | `"followUp"`                                                     | How a message is queued in Oh My Pi: `steer`, `followUp` or `aside`.                                                  |
 | `failures.includeReason`   | `true`                                                           | Send the cleaned error text when a turn fails and leaves a message unanswered.                                        |
 | `replies.fromFinalText`    | `true`                                                           | Send the cleaned final text of the model as the reply when it did not use the `reply` tool.                           |
+| `replies.images`           | `true`                                                           | Let the `reply` tool send image files from the working and temporary folders (docs/protocol.md 7.2).                  |
 | `reports.activity`         | `true`                                                           | Report the tools used for a message, when the transport takes it (docs/protocol.md 10).                               |
 | `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11).                    |
 | `context.include`          | `[]`                                                             | Keys of the message `context` shown to the model, inside the envelope. Other keys are dropped (docs/protocol.md 3.1). |
@@ -253,6 +256,12 @@ Environment variables:
   addresses, for local tests.
 - **Replies are limited.** The `reply` tool accepts only a `messageId` that was delivered in the
   current session.
+- **Images are limited to two places.** The `reply` tool reads an image file only from the working
+  folder of the session or a temporary folder, never through a link or `..` that leads outside. A
+  working folder that is the home folder, one above it or a file system root does not count. Only
+  PNG, JPEG and WebP content up to 5 MiB is sent. This does not confine an agent that can copy files
+  with other tools; `replies.images: false` turns images off. See
+  [docs/protocol.md](docs/protocol.md), section 12.
 - **Questions go to the chat.** The built-in `ask` tool opens a dialog in the terminal that no one in
   the chat can answer, so it is blocked; the model asks through `reply` instead, with a `question`
   (one line, up to 6 options and/or a free answer, docs/protocol.md section 7.1). The answer comes
@@ -295,8 +304,9 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
   [docs/protocol.md](docs/protocol.md) section 3.5), abort, and the report of a refused model request.
 - **Activity and reasoning reports** were checked in a live session in RPC mode with a scripted
   model that streams thinking; not yet with a real model or in the terminal interface.
-- **Not verified yet:** the status report (`working`/`free`) to a service, and the effect of each
-  `attribution` value. See [docs/omp-verification.md](docs/omp-verification.md).
+- **Not verified yet:** the status report (`working`/`free`) to a service, the effect of each
+  `attribution` value, and images with a reply in a live session (automated tests only). See
+  [docs/omp-verification.md](docs/omp-verification.md).
 - `npm ci` also installs the Oh My Pi package for type checking; it is large.
 
 ## Troubleshooting

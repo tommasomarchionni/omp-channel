@@ -14,7 +14,7 @@ import { NO_REPLY_REASON, STOPPED_REASON } from "../src/turn.js";
 import { fakeContext, fakePi, flush } from "./helpers.js";
 
 const config = loadConfig({ env: {}, cwd: "/", readText: () => undefined });
-const noText = { ...config, replies: { fromFinalText: false } };
+const noText = { ...config, replies: { ...config.replies, fromFinalText: false } };
 
 /** An adapter that yields the given messages and records what it is told. */
 function adapterWith(

@@ -214,6 +214,27 @@ describe("HTTP transport", () => {
     assert.equal(await adapterWith(other.fetchFn).reply(reply), undefined);
   });
 
+  it("posts the images of a reply and returns what the service says about them", async () => {
+    const reply = {
+      type: "reply",
+      conversationId: "c1",
+      messageId: "r1",
+      replyTo: "m1",
+      text: "answer",
+      images: [{ mediaType: "image/png", data: "AA==" }],
+      at: "2026-11-26T10:00:00.000Z",
+    } as const;
+    const images = { shown: 0, refused: [{ index: 0, reason: "too wide" }] };
+    const service = fakeService(() => json({ images }));
+    assert.deepEqual(await adapterWith(service.fetchFn).reply(reply), { images });
+    assert.deepEqual(service.calls[0]?.body, reply);
+    const both = fakeService(() => json({ questionRefused: "busy", images: { shown: 1 } }));
+    assert.deepEqual(await adapterWith(both.fetchFn).reply(reply), {
+      questionRefused: "busy",
+      images: { shown: 1 },
+    });
+  });
+
   it("posts the report of a failed turn to its path", async () => {
     const service = fakeService(() => new Response(null, { status: 204 }));
     const report = {

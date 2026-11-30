@@ -290,3 +290,9 @@ model; a test adapter module and a stand-in service.
 
 Not verified: a session switch, a refused reply against a real service and several messages in one
 run (unit tests cover them).
+
+## Images with a reply
+
+Not verified in a live Oh My Pi session: `images` in a `reply` call from a real model, and the
+working folder that Oh My Pi gives the tool (`ctx.cwd`). Covered by automated tests with a fake Oh My
+Pi, a loopback service and a module adapter.

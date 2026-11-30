@@ -8,6 +8,7 @@ import {
   type OutboundFailure,
   type OutboundReply,
   type OutboundStatus,
+  parseImagesReceipt,
   parseInboundEvent,
 } from "./protocol.js";
 
@@ -172,13 +173,19 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
 
     async reply(reply: OutboundReply): Promise<ReplyReceipt | undefined> {
       const response = await request("POST", service.paths.replies, reply, undefined);
-      // A service may say that the question of the reply was not shown; any other body is ignored.
+      // A service may say that the question or images of the reply were not shown; any other
+      // body is ignored.
       const body: unknown = await response.json().catch(() => undefined);
-      const refused =
-        typeof body === "object" && body !== null
-          ? (body as { questionRefused?: unknown }).questionRefused
-          : undefined;
-      return typeof refused === "string" ? { questionRefused: refused } : undefined;
+      if (typeof body !== "object" || body === null) {
+        return undefined;
+      }
+      const { questionRefused, images } = body as Record<string, unknown>;
+      const shownImages = parseImagesReceipt(images);
+      const receipt: ReplyReceipt = {
+        ...(typeof questionRefused === "string" ? { questionRefused } : {}),
+        ...(shownImages === undefined ? {} : { images: shownImages }),
+      };
+      return Object.keys(receipt).length === 0 ? undefined : receipt;
     },
 
     async ack(deliveryId: string): Promise<void> {

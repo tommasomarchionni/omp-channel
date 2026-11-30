@@ -272,6 +272,102 @@ describe("Dispatcher", () => {
     assert.deepEqual(await dispatcher.reply("m2", "answer"), { ok: true });
   });
 
+  const images = [
+    { mediaType: "image/png" as const, data: "AA==", alt: "first" },
+    { mediaType: "image/jpeg" as const, data: "AQ==" },
+    { mediaType: "image/webp" as const, data: "Ag==" },
+  ];
+
+  async function replyWithImages(receipt: unknown, sent = images) {
+    const env = setup();
+    const answering: ChannelAdapter = {
+      receive: async function* () {},
+      reply: async (reply) => {
+        env.replies.push(reply);
+        return receipt as undefined;
+      },
+    };
+    const dispatcher = new Dispatcher({
+      config,
+      session: env.session,
+      adapter: answering,
+      log: () => undefined,
+    });
+    await dispatcher.submit(message("c1", "m1"));
+    const result = await dispatcher.reply("m1", "answer", undefined, sent);
+    return { result, reply: env.replies[0] };
+  }
+
+  it("sends the images with the reply and says nothing when all were shown", async () => {
+    const { result, reply } = await replyWithImages({ images: { shown: 3 } });
+    assert.deepEqual(reply?.images, images);
+    assert.deepEqual(result, { ok: true });
+  });
+
+  it("counts no image as shown when the receipt does not speak of images", async () => {
+    for (const receipt of [undefined, {}, { stored: true }, { images: "ok" }, "ok"]) {
+      const { result } = await replyWithImages(receipt);
+      assert.ok(result.ok);
+      assert.deepEqual(
+        result.images?.refused.map((item) => item.index),
+        [0, 1, 2],
+        JSON.stringify(receipt),
+      );
+      assert.match(result.images?.refused[0]?.reason ?? "", /did not confirm/);
+      assert.equal(result.images?.unnamed, 0);
+    }
+  });
+
+  it("reports the images the service did not show, with cleaned reasons", async () => {
+    const { result } = await replyWithImages({
+      images: {
+        shown: 1,
+        refused: [
+          { index: 2, reason: `bad\nfile token=abcdef123456 ${"x".repeat(600)}` },
+          { index: 2, reason: "again" },
+          { index: 3, reason: "no such image" },
+          { index: -1, reason: "no such image" },
+          { index: 1.5, reason: "no such image" },
+        ],
+      },
+    });
+    assert.ok(result.ok);
+    assert.equal(result.images?.refused.length, 1);
+    const reason = result.images?.refused[0]?.reason ?? "";
+    assert.match(reason, /^bad file token=\[hidden\] x+…$/);
+    assert.equal(reason.length, 500);
+    // One more is missing from the count, and the service did not name it.
+    assert.equal(result.images?.unnamed, 1);
+  });
+
+  it("names a refusal without a reason, and never counts more than it sent", async () => {
+    const { result } = await replyWithImages({ images: { shown: 99, refused: [{ index: 0 }] } });
+    assert.ok(result.ok);
+    assert.deepEqual(result.images, {
+      refused: [{ index: 0, reason: "no reason given" }],
+      unnamed: 0,
+    });
+  });
+
+  it("ignores what a receipt says about images when none were sent", async () => {
+    const { result, reply } = await replyWithImages(
+      { images: { shown: 0, refused: [{ index: 0, reason: "x" }] } },
+      [],
+    );
+    assert.deepEqual(result, { ok: true });
+    assert.equal(Object.hasOwn(reply ?? {}, "images"), false);
+  });
+
+  it("knows whether a reply to a message can be sent at all", async () => {
+    const env = setup();
+    assert.equal(env.dispatcher.canReply("m1"), false);
+    await env.dispatcher.submit(message("c1", "m1"));
+    assert.equal(env.dispatcher.canReply("m1"), true);
+    const unconfigured = setup({}, false);
+    await unconfigured.dispatcher.submit(message("c1", "m1"));
+    assert.equal(unconfigured.dispatcher.canReply("m1"), false);
+  });
+
   it("reports when replies are not configured, without any call to a service", async () => {
     const env = setup({}, false);
     await env.dispatcher.submit(message("c1", "m1"));

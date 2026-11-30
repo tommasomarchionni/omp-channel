@@ -148,11 +148,12 @@ export function resultText(result: { content: { type: string }[] }): string {
 }
 
 export function fakeContext(
-  overrides: { idle?: boolean; aborts?: { count: number } } = {},
+  overrides: { idle?: boolean; aborts?: { count: number }; cwd?: string } = {},
 ): ExtensionContext {
   const aborts = overrides.aborts ?? { count: 0 };
   const context = {
     hasUI: false,
+    cwd: overrides.cwd ?? process.cwd(),
     isIdle: () => overrides.idle ?? true,
     abort: () => {
       aborts.count += 1;
@@ -162,3 +163,8 @@ export function fakeContext(
 }
 
 export const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** The smallest files that carry the signature of each image type. */
+export const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+export const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+export const WEBP_BYTES = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBPVP8 ", "latin1");
