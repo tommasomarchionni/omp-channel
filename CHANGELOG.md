@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-30
+
 ### Fixed
 
 - A message removed from the session by a compaction is closed at the end of the run like any
