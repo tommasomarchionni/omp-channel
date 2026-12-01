@@ -5,6 +5,21 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-01
+
+### Added
+
+- `limits.maxReplyLength` (default and maximum 100000, minimum 200): the longest reply, from the
+  `reply` tool and from the final text of the model. A final text longer than it ends with
+  `[Cut here: the answer was longer than N characters.]`. A service that accepts less sets it. In
+  TypeScript, a `ChannelConfig` built by hand now needs `limits.maxReplyLength`.
+
+### Fixed
+
+- A reply longer than 4000 characters is sent whole: before, the `reply` tool refused it and the
+  final text of the model was cut with only a trailing `…`. `limits.maxTextLength` now bounds
+  incoming messages only.
+
 ## [0.8.0] - 2026-11-30
 
 ### Added
