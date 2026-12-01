@@ -151,6 +151,25 @@ describe("formatForSession", () => {
     assert.match(text, /sender: &lt;b&gt;ann&lt;\/b&gt;/);
     assert.equal(text.split("</channel-message>").length, 2, "the envelope closes only once");
   });
+
+  it("asks for a plain-text answer only when told to, and names images only when they are on", () => {
+    const event = {
+      type: "message" as const,
+      conversationId: "conv-1",
+      messageId: "m-3",
+      sender: "ann",
+      attribution: "user" as const,
+      text: "Hi",
+    };
+    assert.match(formatForSession(event), /To answer, call the reply tool with this messageId\./);
+    const plain = formatForSession(event, [], { plainText: true, images: true });
+    assert.match(plain, /write the answer as your plain text reply/);
+    assert.match(plain, /only to ask them a question or to show images\./);
+    assert.doesNotMatch(plain, /To answer, call the reply tool/);
+    const noImages = formatForSession(event, [], { plainText: true, images: false });
+    assert.match(noImages, /only to ask them a question\./);
+    assert.doesNotMatch(noImages, /images/);
+  });
 });
 
 describe("message context", () => {

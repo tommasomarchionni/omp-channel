@@ -48,7 +48,8 @@ and the model; omp-channel is the link between them.
    ([docs/protocol.md](docs/protocol.md), section 7.2).
 4. While a turn runs, omp-channel reports `working` to the service; when the turn ends, `free`. A
    service that takes activity reports also learns which tools the agent is using, and one that
-   takes reasoning reports, what the model is thinking.
+   takes reasoning reports, what the model is thinking. An adapter module with a `draft` method
+   gets the answer while the model writes it, before the reply (docs/protocol.md, section 12).
 5. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
    twice when the extension restarts. Details are in [docs/protocol.md](docs/protocol.md).
 
@@ -231,8 +232,10 @@ the extension and writes the reason (with its path) to stderr.
 | `failures.includeReason`   | `true`                                                           | Send the cleaned error text when a turn fails and leaves a message unanswered.                                        |
 | `replies.fromFinalText`    | `true`                                                           | Send the cleaned final text of the model as the reply when it did not use the `reply` tool.                           |
 | `replies.images`           | `true`                                                           | Let the `reply` tool send image files from the working and temporary folders (docs/protocol.md 7.2).                  |
+| `replies.plainText`        | `false`                                                          | Answer with plain text, which becomes the reply; `reply` only for questions and images. Needs `fromFinalText`.        |
 | `reports.activity`         | `true`                                                           | Report the tools used for a message, when the transport takes it (docs/protocol.md 10).                               |
 | `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11).                    |
+| `reports.drafts`           | `true`                                                           | Give the answer to the adapter while the model writes it, when the adapter has `draft` (docs/protocol.md 12).         |
 | `context.include`          | `[]`                                                             | Keys of the message `context` shown to the model, inside the envelope. Other keys are dropped (docs/protocol.md 3.1). |
 | `adapterModule`            | none                                                             | Path to a module that exports a `ChannelAdapter`. Replaces the HTTP transport.                                        |
 
@@ -262,7 +265,7 @@ Environment variables:
   working folder that is the home folder, one above it or a file system root does not count. Only
   PNG, JPEG and WebP content up to 5 MiB is sent. This does not confine an agent that can copy files
   with other tools; `replies.images: false` turns images off. See
-  [docs/protocol.md](docs/protocol.md), section 12.
+  [docs/protocol.md](docs/protocol.md), section 13.
 - **Questions go to the chat.** The built-in `ask` tool opens a dialog in the terminal that no one in
   the chat can answer, so it is blocked; the model asks through `reply` instead, with a `question`
   (one line, up to 6 options and/or a free answer, docs/protocol.md section 7.1). The answer comes
@@ -275,6 +278,10 @@ Environment variables:
   known secret shapes and the home folder name hidden. The model can write anything there, and the
   filter knows shapes, not meaning. See [docs/protocol.md](docs/protocol.md), section 11, or set
   `reports.reasoning: false`.
+- **Drafts come before the reply.** A draft holds the answer while it is written, with the same
+  hiding as reasoning. With `replies.plainText` it can also hold text written before a tool call that
+  never becomes the reply. Only an adapter module with a `draft` method gets drafts. See
+  [docs/protocol.md](docs/protocol.md), section 12, or set `reports.drafts: false`.
 - **Error text is cleaned.** When a turn fails, the error from the model provider is sent with
   known secret shapes and the home folder name hidden. `failures.includeReason: false` keeps it on
   the machine.
@@ -305,6 +312,10 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
   [docs/protocol.md](docs/protocol.md) section 3.5), abort, and the report of a refused model request.
 - **Activity and reasoning reports** were checked in a live session in RPC mode with a scripted
   model that streams thinking; not yet with a real model or in the terminal interface.
+- **Drafts** were checked with Oh My Pi 19.4.0 in RPC mode, a scripted model endpoint on loopback and
+  an adapter module that records them: from a streamed `reply` call and, with `replies.plainText`,
+  from plain text with a tool call in between. Not yet with a real model or in the terminal
+  interface (docs/omp-verification.md).
 - **Not verified yet:** the status report (`working`/`free`) to a service, the effect of each
   `attribution` value, and images with a reply in a live session (automated tests only). See
   [docs/omp-verification.md](docs/omp-verification.md).

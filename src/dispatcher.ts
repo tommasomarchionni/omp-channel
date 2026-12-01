@@ -416,7 +416,13 @@ export class Dispatcher {
       attribution: event.attribution,
     };
     try {
-      await this.#options.session.send(formatForSession(event, config.context.include), options);
+      await this.#options.session.send(
+        formatForSession(event, config.context.include, {
+          plainText: config.replies.plainText,
+          images: config.replies.images,
+        }),
+        options,
+      );
     } catch (error) {
       this.#options.log(`message ${event.messageId} was not admitted (${errorName(error)})`);
       return "rejected";

@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { ActivityReports } from "./activity.js";
+import { DraftReports } from "./drafts.js";
 import { ReasoningReports } from "./reasoning.js";
 import type { ChannelAdapter, Delivery } from "./adapter.js";
 import type { ChannelConfig } from "./config.js";
@@ -57,6 +58,7 @@ export interface ChannelExtensionOptions {
  *   report when a run ends or the session goes away, and the adapter stops on shutdown;
  * - tool hooks, when the adapter takes activity reports: which tools are used for a message;
  * - thinking events, when the adapter takes reasoning reports: what the agent thinks for a message;
+ * - text and tool call events, when the adapter takes drafts: the answer while it is written;
  * - the adapter receive loop, when an adapter is given.
  */
 export function createChannelExtension(options: ChannelExtensionOptions): ExtensionFactory {
@@ -74,12 +76,15 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     // Assigned below: the two need each other.
     let activity: ActivityReports | undefined;
     let reasoning: ReasoningReports | undefined;
+    let drafts: DraftReports | undefined;
     const dispatcher = new Dispatcher({
       config,
       session,
       adapter,
       log,
       beforeOutcome: (messageId) => {
+        // Drafts are never waited for: they only stop taking text.
+        drafts?.stop(messageId);
         const waits = [activity?.flush(), reasoning?.finish(messageId)].filter(
           (wait): wait is Promise<void> => wait !== undefined,
         );
@@ -109,6 +114,20 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       pi.on("message_start", (event) => reports.heard(event.message));
       pi.on("message_update", (event) => reports.update(event.assistantMessageEvent));
       reasoning = reports;
+    }
+    if (config.reports.drafts && adapter?.draft !== undefined) {
+      const reports = new DraftReports({
+        send: async (report) => adapter.draft?.(report),
+        conversationOfOpen: (messageId) => dispatcher.conversationOfOpen(messageId),
+        log,
+        replyTool: REPLY_TOOL_NAME,
+        maxLength: config.limits.maxReplyLength,
+        fromText: config.replies.plainText,
+      });
+      pi.on("message_start", (event) => reports.heard(event.message));
+      pi.on("message_update", (event) => reports.update(event.assistantMessageEvent));
+      pi.on("message_end", (event) => reports.ended(event.message));
+      drafts = reports;
     }
     // A compaction can drop a message from the session before the run ends: note each one here.
     pi.on("message_start", (event) => dispatcher.heard(event.message));
@@ -163,6 +182,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       context = ctx;
       activity?.reset();
       reasoning?.reset();
+      drafts?.reset();
       await dispatcher.abandon(SWITCHED_REASON);
     });
 
@@ -192,9 +212,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       label: "Reply to service",
       // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
       loadMode: "essential",
-      description: config.replies.images
-        ? `${REPLY_DESCRIPTION}${IMAGES_DESCRIPTION}`
-        : REPLY_DESCRIPTION,
+      description: `${REPLY_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}`,
       parameters: jsonSchemaParameters({
         type: "object",
         properties: {
@@ -356,6 +374,14 @@ function replyResultText(result: ReplyResult, loaded: LoadedImages): string {
   }
   const rest = others.map((note) => ` ${note.charAt(0).toUpperCase()}${note.slice(1)}`);
   return `Reply sent, but ${first}${rest.join("")}`;
+}
+
+/** What the reply tool says when the model answers with plain text (`replies.plainText`). */
+function plainTextDescription(images: boolean): string {
+  const uses = images
+    ? "to ask the person a question or to show images"
+    : "to ask the person a question";
+  return ` Here answer with plain text instead: it becomes the reply. Use this tool only ${uses}, and then put the whole answer in its text.`;
 }
 
 function textResult(text: string): AgentToolResult {

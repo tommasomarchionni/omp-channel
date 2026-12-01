@@ -1,4 +1,5 @@
 import type {
+  DraftReport,
   ImagesReceipt,
   InboundEvent,
   OutboundActivity,
@@ -62,6 +63,12 @@ export interface ChannelAdapter {
    * logged and not sent again. Without it no reasoning is collected.
    */
   reasoning?(reasoning: OutboundReasoning): Promise<void>;
+  /**
+   * Reports a piece of the answer the model is writing to a message, before its reply. Best
+   * effort: a piece that is refused is logged and not sent again, and the reply follows whatever
+   * happens here. Without it no draft is collected.
+   */
+  draft?(report: DraftReport): Promise<void>;
   /** Tells the service that an interrupt was applied. Optional. */
   interrupt?(conversationId: string): Promise<void>;
   /** Tells the service that a conversation was closed on the agent side. Optional. */

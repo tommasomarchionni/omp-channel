@@ -179,6 +179,11 @@
           "description": "Let the reply tool send image files (PNG, JPEG, WebP) from the working folder and the temporary folders.",
           "type": "boolean",
           "default": true
+        },
+        "plainText": {
+          "description": "Ask the model to answer with its own text, which becomes the reply, and to use the reply tool only for a question or images. Needs fromFinalText.",
+          "type": "boolean",
+          "default": false
         }
       },
       "default": {}
@@ -195,6 +200,11 @@
         },
         "reasoning": {
           "description": "Report the reasoning of the agent for a message (secrets hidden, line breaks kept), when the transport takes it.",
+          "type": "boolean",
+          "default": true
+        },
+        "drafts": {
+          "description": "Report the answer while the model writes it (secrets hidden), when the adapter takes it. The reply still follows.",
           "type": "boolean",
           "default": true
         }

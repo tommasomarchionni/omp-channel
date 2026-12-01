@@ -311,7 +311,7 @@ export class ReasoningReports {
  * characters with no break is hidden whole, and what follows of it is dropped. Undefined while
  * there is nothing that can leave yet.
  */
-function takePiece(state: Message): string | undefined {
+export function takePiece(state: { buffer: string; skipping: boolean }): string | undefined {
   if (state.skipping) {
     const rest = state.buffer.search(/\s/);
     if (rest === -1) {
@@ -353,7 +353,7 @@ function takePiece(state: Message): string | undefined {
 }
 
 /** The largest index up to `max` characters that does not split a surrogate pair. */
-function lastWholeSymbol(text: string, max: number): number {
+export function lastWholeSymbol(text: string, max: number): number {
   if (text.length <= max) {
     return text.length;
   }
@@ -362,7 +362,7 @@ function lastWholeSymbol(text: string, max: number): number {
 }
 
 /** The text in pieces of at most `size` characters, none of them splitting a surrogate pair. */
-function splitSymbols(text: string, size: number): string[] {
+export function splitSymbols(text: string, size: number): string[] {
   const pieces: string[] = [];
   let rest = text;
   while (rest.length > size) {
@@ -390,7 +390,7 @@ function fitBytes(text: string, bytes: number): string {
 }
 
 /** The promise, or a rejection after `ms`. */
-async function within(promise: Promise<void>, ms: number): Promise<void> {
+export async function within(promise: Promise<void>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {

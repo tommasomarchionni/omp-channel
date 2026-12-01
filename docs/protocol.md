@@ -21,6 +21,7 @@ The machine-readable schemas are in [`schema/`](https://github.com/tommasomarchi
 | `failure.schema.json`        | a turn that ended in an error and left a message unanswered             |
 | `activity.schema.json`       | a tool the agent uses for a message (optional report)                   |
 | `reasoning.schema.json`      | a piece of the agent's reasoning for a message (optional report)        |
+| `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)    |
 | `config.schema.json`         | the omp-channel configuration file                                      |
 
 The TypeScript module `src/protocol.ts` implements the same rules. Both must change together.
@@ -161,6 +162,8 @@ Paths are relative to `service.url` and configurable in `service.paths`. Default
 | Activity    | no default path         | activity (section 10)       |
 | Reasoning   | no default path         | reasoning (section 11)      |
 
+Drafts (section 12) are not sent over HTTP: only a custom adapter takes them.
+
 A reply with images (section 7.2) is a much larger request, close to 28 MB at the limits: a service
 that takes images must accept a body of that size, and `service.requestTimeoutMs` must be long enough
 to send it.
@@ -252,6 +255,7 @@ interface ChannelAdapter {
   failure?(failure: OutboundFailure): Promise<void>; // a message got no answer (section 9)
   activity?(activity: OutboundActivity): Promise<void>; // a tool in use (section 10)
   reasoning?(reasoning: OutboundReasoning): Promise<void>; // a piece of reasoning (section 11)
+  draft?(report: DraftReport): Promise<void>; // a piece of the answer being written (section 12)
   interrupt?(conversationId: string): Promise<void>; // after an interrupt is applied
   close?(conversationId: string): Promise<void>; // after a close is applied
   describe?(): Promise<string> | string; // plain-text state for the /channel-status command
@@ -366,7 +370,7 @@ field. Only the first bytes decide the type: the file is not decoded, edited or 
 service must treat the content as untrusted, metadata included.
 
 **What the agent refuses.** The first four entries of the list can be sent; each one beyond them is
-refused. A file is also refused when it is outside the allowed folders (section 12), is not a regular
+refused. A file is also refused when it is outside the allowed folders (section 13), is not a regular
 file, has more than one hard link, is larger than 5 MiB or is not PNG, JPEG or WebP, and when its
 entry or `alt` is not valid. A refused image never holds back the text: the reply is sent with the
 images that passed, or with none, and the model is told each refused image and why.
@@ -593,7 +597,70 @@ refuse it.
 **What a service can count on.** Delivery is best effort: a piece can be missing. A message that
 has no `final` piece ended without one.
 
-## 12. Security rules
+## 12. Drafts (optional)
+
+While the model writes its answer to a message, omp-channel can give the adapter what it has written
+so far, before the reply. A draft is not the reply: the reply still comes as in section 7, and it is
+what counts. Only a custom adapter with the `draft` method takes drafts (section 6); the HTTP
+transport and MCP push send none.
+
+```ts
+interface DraftReport {
+  conversationId: string; // conversation the message belongs to
+  messageId: string; // id of the message being answered (as in reply)
+  replyTo: string; // same value reply() will use
+  draftId: string; // 1-64 chars [A-Za-z0-9_.:-]; a new id replaces the previous draft of that message
+  text: string; // delta: only what follows the text already reported for this draftId (may be "")
+  final: boolean; // this draft is complete; more text for the message needs a new draftId
+  seq: number; // monotonically increasing per session
+  at: string; // ISO timestamp
+}
+```
+
+`messageId` and `replyTo` both hold the `messageId` of the inbound message, the value the reply will
+carry in `replyTo`. The texts of one `draftId`, in `seq` order and joined as they are, make that
+draft. `schema/draft.schema.json` describes the same object.
+
+**Where the text comes from.**
+
+- The `text` argument of a `reply` call, while the model writes it. Oh My Pi passes the arguments as
+  JSON text in pieces (`toolcall_delta`); omp-channel decodes them as they come and never gives out
+  half an escape or half a surrogate pair. Text written before the `messageId` waits until the
+  `messageId` is known. A call for a message that is not open, or arguments that are not a JSON
+  object, give no draft.
+- The plain text of the model (`text_delta`), only with `replies.plainText: true`. The model is then
+  asked to answer with plain text and to use `reply` only for a question or images, and the final
+  text becomes the reply as in section 9. The draft goes to the newest unanswered message of the last
+  prompt that carried one, as reasoning does. It starts at the first character that is not a space;
+  the text blocks of one answer are joined with a line break, like the reply.
+
+**Draft ids.** Each source gets a new `draftId`: each `reply` call, and the plain text of each
+answer of the model. Text written before a tool call is complete when that answer ends; the text
+after the tool call is a new draft, which replaces it. When Oh My Pi starts an answer again, the
+text written so far is complete and the new text is a new draft.
+
+**The end of a draft.** When its source is complete (the `reply` call is written, or the answer of
+the model ends), the rest of the text is sent with `final: true`. A draft that never had text sends
+nothing. When the reply or a failure report of the message starts, its open drafts take no more text
+and end without a final report; reports already made are still given to the adapter while the message
+has no reply yet, and none after.
+
+**What a draft holds.** The text is cleaned like reasoning (section 11): known secret shapes and the
+home folder name are hidden, and a piece ends only where no secret can be split. The hiding covers
+known shapes and is no guarantee. `reports.drafts: false` turns drafts off.
+
+**Limits.** At most 4000 characters in a report. The text of one draft never goes past
+`limits.maxReplyLength`: what follows is dropped and the draft still ends with `final: true`.
+Reports are made about twice a second and given to the adapter one at a time, in order. With 20
+waiting, new text is held and joined to the next report, so the pieces of a draft never have a hole.
+A report that takes more than 5 seconds counts as refused.
+
+**What an adapter can count on.** Drafts never delay, change or replace the reply: the reply does not
+wait for them, and a draft that is slow, refused or throwing is logged once and never reaches the
+session. An adapter without `draft` works as before. Delivery is best effort: a draft can end
+without its final report when the reply goes first.
+
+## 13. Security rules
 
 - The service key is read from an environment variable named in the configuration
   (`service.keyEnv`), or from a file named by `<keyEnv>_FILE`. It is never written in the
@@ -626,14 +693,17 @@ has no `final` piece ended without one.
 - A reasoning report holds the thinking text of the model with known secret shapes and the home
   folder name hidden. It is the most revealing report: `reports.reasoning: false` keeps it on the
   machine (section 11).
+- A draft holds the answer before it is sent, with the same hiding as reasoning. With
+  `replies.plainText` it can also hold text the model wrote before a tool call and that never
+  becomes a reply. `reports.drafts: false` keeps drafts on the machine (section 12).
 
-## 13. Versioning
+## 14. Versioning
 
 `PROTOCOL_VERSION` is `1`. Version 1 is alpha: fields may still change before the first stable
 release, and each change is recorded in CHANGELOG.md. A future incompatible change will use a
 new version number.
 
-## 14. Not in this contract
+## 15. Not in this contract
 
 - Delivery of messages from the agent to a person without a reply to a message.
 - Attachments and other non-text content, apart from the images of a reply (section 7.2). A message

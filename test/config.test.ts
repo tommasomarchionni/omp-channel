@@ -78,7 +78,11 @@ describe("loadConfig", () => {
 
   it("sends the error text of a failed turn unless it is turned off", () => {
     assert.deepEqual(loadConfig(sources({})).failures, { includeReason: true });
-    assert.deepEqual(loadConfig(sources({})).replies, { fromFinalText: true, images: true });
+    assert.deepEqual(loadConfig(sources({})).replies, {
+      fromFinalText: true,
+      images: true,
+      plainText: false,
+    });
     const off = JSON.stringify({ failures: { includeReason: false } });
     assert.deepEqual(loadConfig(sources({ [configPath]: off })).failures, { includeReason: false });
   });
@@ -88,6 +92,23 @@ describe("loadConfig", () => {
     const off = JSON.stringify({ replies: { images: false } });
     assert.equal(loadConfig(sources({ [configPath]: off })).replies.images, false);
     assert.match(errorOf({ replies: { images: "no" } }), /must be a boolean/);
+  });
+
+  it("asks for plain-text answers only when set, and only with the final text as the reply", () => {
+    assert.equal(loadConfig(sources({})).replies.plainText, false);
+    const on = JSON.stringify({ replies: { plainText: true } });
+    assert.equal(loadConfig(sources({ [configPath]: on })).replies.plainText, true);
+    assert.match(
+      errorOf({ replies: { plainText: true, fromFinalText: false } }),
+      /replies.plainText needs replies.fromFinalText/,
+    );
+    assert.match(errorOf({ replies: { plainText: "yes" } }), /must be a boolean/);
+  });
+
+  it("reports drafts by default, and the setting is read from the file", () => {
+    assert.equal(loadConfig(sources({})).reports.drafts, true);
+    const off = JSON.stringify({ reports: { drafts: false } });
+    assert.equal(loadConfig(sources({ [configPath]: off })).reports.drafts, false);
   });
 
   it("reads the key from the file named by <keyEnv>_FILE", () => {
