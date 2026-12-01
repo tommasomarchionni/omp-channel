@@ -48,8 +48,10 @@ and the model; omp-channel is the link between them.
    ([docs/protocol.md](docs/protocol.md), section 7.2).
 4. While a turn runs, omp-channel reports `working` to the service; when the turn ends, `free`. A
    service that takes activity reports also learns which tools the agent is using, and one that
-   takes reasoning reports, what the model is thinking. An adapter module with a `draft` method
-   gets the answer while the model writes it, before the reply (docs/protocol.md, section 12).
+   takes reasoning reports, what the model is thinking. Both carry an `order`, so the steps and the
+   blocks of thinking of a message can be shown in the order they happened (docs/protocol.md,
+   section 11.1). An adapter module with a `draft` method gets the answer while the model writes
+   it, before the reply (docs/protocol.md, section 12).
 5. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
    twice when the extension restarts. Details are in [docs/protocol.md](docs/protocol.md).
 
@@ -311,7 +313,8 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
   message to an idle session, a message pushed during a turn (taken at a turn boundary, see
   [docs/protocol.md](docs/protocol.md) section 3.5), abort, and the report of a refused model request.
 - **Activity and reasoning reports** were checked in a live session in RPC mode with a scripted
-  model that streams thinking; not yet with a real model or in the terminal interface.
+  model that streams thinking; not yet with a real model or in the terminal interface. Their `order`
+  was checked the same way with Oh My Pi 19.4.1 (docs/omp-verification.md).
 - **Drafts** were checked with Oh My Pi 19.4.0 in RPC mode, a scripted model endpoint on loopback and
   an adapter module that records them: from a streamed `reply` call and, with `replies.plainText`,
   from plain text with a tool call in between. Not yet with a real model or in the terminal

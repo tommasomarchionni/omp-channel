@@ -7,6 +7,7 @@ import type {
 import { ActivityReports } from "./activity.js";
 import { DraftReports } from "./drafts.js";
 import { ReasoningReports } from "./reasoning.js";
+import { Timeline } from "./timeline.js";
 import type { ChannelAdapter, Delivery } from "./adapter.js";
 import type { ChannelConfig } from "./config.js";
 import {
@@ -92,12 +93,15 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       },
       ...(options.wait === undefined ? {} : { wait: options.wait }),
     });
+    // One count of the work on each message, for the tool uses and the blocks of thinking alike.
+    const timeline = new Timeline();
     if (config.reports.activity && adapter?.activity !== undefined) {
       const reports = new ActivityReports({
         send: async (report) => adapter.activity?.(report),
         conversationOfOpen: (messageId) => dispatcher.conversationOfOpen(messageId),
         ignored: new Set([REPLY_TOOL_NAME]),
         log,
+        timeline,
       });
       // The handlers only note the event: Oh My Pi waits for them.
       pi.on("message_start", (event) => reports.heard(event.message));
@@ -110,6 +114,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         send: async (report) => adapter.reasoning?.(report),
         conversationOfOpen: (messageId) => dispatcher.conversationOfOpen(messageId),
         log,
+        timeline,
       });
       pi.on("message_start", (event) => reports.heard(event.message));
       pi.on("message_update", (event) => reports.update(event.assistantMessageEvent));

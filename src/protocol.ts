@@ -160,6 +160,8 @@ export interface OutboundFailure {
  * A piece of the agent's reasoning for a message. The pieces of one message, in `seq` order and
  * joined as they are, make its reasoning: they keep their line breaks and spaces. `final` marks the
  * last piece (its `text` can be empty). `truncated` says the reasoning was cut at the size limit.
+ * A piece holds text of one block of thinking only: `block` says which, and `order` places the
+ * block among the tool uses of the message (docs/protocol.md, "The order of the work").
  */
 export interface OutboundReasoning {
   readonly type: "reasoning";
@@ -173,6 +175,13 @@ export interface OutboundReasoning {
   readonly text: string;
   readonly final: boolean;
   readonly truncated?: true;
+  /**
+   * The block of thinking the text belongs to: 0 for the first block of the message, then 1, 2 and
+   * so on. The same on every piece of the block. Absent from reports of earlier versions.
+   */
+  readonly block?: number;
+  /** When the block started in the work on the message. Absent from reports of earlier versions. */
+  readonly order?: number;
   readonly at: string;
 }
 
@@ -221,6 +230,11 @@ export interface OutboundActivity {
   readonly activityId: string;
   readonly state: ActivityState;
   readonly text: string;
+  /**
+   * When the tool use started in the work on the message: the same on every report about this use.
+   * Absent from reports of earlier versions (docs/protocol.md, "The order of the work").
+   */
+  readonly order?: number;
   readonly at: string;
 }
 
@@ -604,7 +618,7 @@ export function buildFailure(
 export function buildActivity(
   conversationId: string,
   replyTo: string,
-  activity: { activityId: string; state: ActivityState; text: string },
+  activity: { activityId: string; state: ActivityState; text: string; order: number },
   report: { messageId: string; at: Date },
 ): OutboundActivity {
   return {
@@ -615,6 +629,7 @@ export function buildActivity(
     activityId: activity.activityId,
     state: activity.state,
     text: activity.text,
+    order: activity.order,
     at: report.at.toISOString(),
   };
 }
@@ -622,7 +637,14 @@ export function buildActivity(
 export function buildReasoning(
   conversationId: string,
   replyTo: string,
-  piece: { seq: number; text: string; final: boolean; truncated: boolean },
+  piece: {
+    seq: number;
+    text: string;
+    final: boolean;
+    truncated: boolean;
+    block: number;
+    order: number;
+  },
   report: { messageId: string; at: Date },
 ): OutboundReasoning {
   return {
@@ -634,6 +656,8 @@ export function buildReasoning(
     text: piece.text,
     final: piece.final,
     ...(piece.truncated ? { truncated: true as const } : {}),
+    block: piece.block,
+    order: piece.order,
     at: report.at.toISOString(),
   };
 }

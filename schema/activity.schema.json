@@ -42,6 +42,11 @@
     },
     "state": { "type": "string", "enum": ["running", "done", "failed"] },
     "text": { "type": "string", "minLength": 1, "maxLength": 240 },
+    "order": {
+      "description": "When the tool use started in the work on the message, counted from 0 together with the blocks of thinking. The same on every report about one use.",
+      "type": "integer",
+      "minimum": 0
+    },
     "at": {
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
