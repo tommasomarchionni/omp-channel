@@ -5,6 +5,22 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-01
+
+### Added
+
+- The order of the work of a message: activity reports carry `order`, reasoning reports carry `block`
+  and `order` (optional integers, docs/protocol.md sections 10, 11 and 11.1). One counter per message
+  numbers the steps and the thinking blocks in the order Oh My Pi reports them, so a chat can show
+  them interleaved. A service that does not know the fields ignores them.
+
+### Changed
+
+- A reasoning piece never holds text of two blocks, and the rest of a block that ended is sent at the
+  next sending without waiting for a word break. Joined in `seq` order the text is the same as before.
+- The schemas of activity and reasoning declare the new fields and still refuse unknown ones: a
+  service that validates against a copy of the 0.10.0 schemas must update it or accept unknown fields.
+
 ## [0.10.0] - 2026-12-01
 
 ### Added
