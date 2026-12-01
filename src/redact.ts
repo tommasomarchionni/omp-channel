@@ -62,11 +62,18 @@ export function cleanReason(raw: string): string | undefined {
 }
 
 /**
- * The same hiding for a longer text that keeps its lines: the answer a model wrote without using
- * the reply tool. At most `maxLength` characters. Undefined when nothing is left.
+ * The final text of the model, sent as a reply: whole, and when it is longer than the limit it
+ * says where it was cut, so that nobody takes a part for the whole answer. Undefined when nothing
+ * is left to send.
  */
-export function cleanText(raw: string, maxLength: number): string | undefined {
-  return cut(hideSecrets(withoutControls(raw, "\n\t")).trim(), maxLength);
+export function cleanAnswer(raw: string, maxLength: number): string | undefined {
+  const text = hideSecrets(withoutControls(raw, "\n\t")).trim();
+  const symbols = [...text];
+  if (symbols.length <= maxLength) {
+    return text === "" ? undefined : text;
+  }
+  const note = `\n\n[Cut here: the answer was longer than ${maxLength} characters.]`;
+  return `${symbols.slice(0, Math.max(0, maxLength - note.length)).join("")}${note}`;
 }
 
 /**

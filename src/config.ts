@@ -117,7 +117,12 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
     service?: { url: string; keyEnv: string; requestTimeoutMs: number; paths: ServicePaths };
     adapterModule?: string;
     poll: { intervalMs: number; maxBackoffMs: number; batchSize: number };
-    limits: { maxTextLength: number; maxSenderLength: number; maxPending: number };
+    limits: {
+      maxTextLength: number;
+      maxReplyLength: number;
+      maxSenderLength: number;
+      maxPending: number;
+    };
     delivery: { deliverAs: DeliveryConfig["deliverAs"] };
     failures: FailuresConfig;
     replies: RepliesConfig;

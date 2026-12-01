@@ -12,11 +12,18 @@ export const PROTOCOL_VERSION = 1;
 export const MCP_NOTIFICATION_METHOD = "notifications/omp/channel";
 
 export interface Limits {
+  /** The longest text of an incoming message, in characters. */
   readonly maxTextLength: number;
+  /** The longest text of a reply, in characters: an answer is not a message of the service. */
+  readonly maxReplyLength: number;
   readonly maxSenderLength: number;
 }
 
-export const DEFAULT_LIMITS: Limits = { maxTextLength: 4000, maxSenderLength: 64 };
+export const DEFAULT_LIMITS: Limits = {
+  maxTextLength: 4000,
+  maxReplyLength: 100_000,
+  maxSenderLength: 64,
+};
 
 export const MAX_ID_LENGTH = 128;
 
@@ -256,7 +263,7 @@ function parseMessage(raw: Record<string, unknown>, limits: Limits): ParseResult
   if (sender.length === 0 || sender.length > limits.maxSenderLength) {
     return fail(`sender must be 1 to ${limits.maxSenderLength} characters after cleanup`);
   }
-  const text = parseText(raw.text, limits);
+  const text = parseText(raw.text, limits.maxTextLength);
   if (!text.ok) {
     return text;
   }
@@ -358,7 +365,7 @@ export function parseReplyInput(
   if (!messageId.ok) {
     return messageId;
   }
-  const text = parseText(raw.text, limits);
+  const text = parseText(raw.text, limits.maxReplyLength);
   if (!text.ok) {
     return text;
   }
@@ -677,12 +684,12 @@ function parseId(value: unknown, name: string): ParseResult<string> {
   return { ok: true, value };
 }
 
-function parseText(value: unknown, limits: Limits): ParseResult<string> {
+function parseText(value: unknown, maxLength: number): ParseResult<string> {
   if (typeof value !== "string" || value.length === 0) {
     return fail("text must be a non-empty string");
   }
-  if (value.length > limits.maxTextLength) {
-    return fail(`text must be at most ${limits.maxTextLength} characters`);
+  if (value.length > maxLength) {
+    return fail(`text must be at most ${maxLength} characters`);
   }
   if (hasForbiddenTextControl(value)) {
     return fail("text contains control characters");

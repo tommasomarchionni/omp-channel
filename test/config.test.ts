@@ -30,7 +30,12 @@ describe("loadConfig", () => {
     assert.equal(config.service, undefined);
     assert.equal(config.adapterModule, undefined);
     assert.deepEqual(config.delivery, { deliverAs: "followUp" });
-    assert.deepEqual(config.limits, { maxTextLength: 4000, maxSenderLength: 64, maxPending: 5 });
+    assert.deepEqual(config.limits, {
+      maxTextLength: 4000,
+      maxReplyLength: 100_000,
+      maxSenderLength: 64,
+      maxPending: 5,
+    });
     assert.deepEqual(config.poll, { intervalMs: 2000, maxBackoffMs: 30000, batchSize: 10 });
   });
 
