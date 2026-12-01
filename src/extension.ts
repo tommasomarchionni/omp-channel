@@ -199,7 +199,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         type: "object",
         properties: {
           messageId: { type: "string", minLength: 1, maxLength: 128 },
-          text: { type: "string", minLength: 1, maxLength: config.limits.maxTextLength },
+          text: { type: "string", minLength: 1, maxLength: config.limits.maxReplyLength },
           question: {
             type: "object",
             properties: {

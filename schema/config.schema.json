@@ -118,6 +118,12 @@
           "maximum": 20000,
           "default": 4000
         },
+        "maxReplyLength": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 100000,
+          "default": 100000
+        },
         "maxSenderLength": {
           "type": "integer",
           "minimum": 1,

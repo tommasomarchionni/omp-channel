@@ -25,7 +25,7 @@
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9._:-]+$"
     },
-    "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+    "text": { "type": "string", "minLength": 1, "maxLength": 100000 },
     "question": {
       "type": "object",
       "additionalProperties": false,

@@ -137,12 +137,23 @@ describe("a run that ends without the reply tool", () => {
     assert.equal(service.statuses.at(-1)?.status, "free");
   });
 
-  it("cuts a final text longer than the limit", async () => {
+  it("sends a long final text whole, whatever the limit of incoming messages", async () => {
     const service = adapterWith();
-    const settings = { ...config, limits: { ...config.limits, maxTextLength: 10 } };
+    const { end } = await start(service.adapter);
+    const long = "A sentence of a long answer.\n".repeat(2000).trim();
+    await end("stop", {}, long);
+    assert.equal(service.replies[0]?.text, long);
+  });
+
+  it("says where it cut a final text longer than the reply limit", async () => {
+    const service = adapterWith();
+    const settings = { ...config, limits: { ...config.limits, maxReplyLength: 200 } };
     const { end } = await start(service.adapter, settings);
-    await end("length", {}, "abcdefghijklmnop");
-    assert.equal(service.replies[0]?.text, "abcdefghi…");
+    await end("length", {}, "abcdefghij".repeat(40));
+    const text = service.replies[0]?.text ?? "";
+    assert.equal([...text].length, 200);
+    assert.ok(text.startsWith("abcdefghij"));
+    assert.ok(text.endsWith("\n\n[Cut here: the answer was longer than 200 characters.]"));
   });
 
   it("reports the message when the model wrote no text", async () => {

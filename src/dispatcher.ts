@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AdapterError, type ChannelAdapter } from "./adapter.js";
 import type { ChannelConfig } from "./config.js";
-import { cleanReason, cleanText } from "./redact.js";
+import { cleanAnswer, cleanReason } from "./redact.js";
 import type { SendUserMessageOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import {
   type AgentStatus,
@@ -266,7 +266,7 @@ export class Dispatcher {
     const newest = due.at(-1);
     const text =
       newest !== undefined && config.replies.fromFinalText && segment.text !== undefined
-        ? cleanText(segment.text, config.limits.maxTextLength)
+        ? cleanAnswer(segment.text, config.limits.maxReplyLength)
         : undefined;
     let notes = covered;
     if (newest !== undefined && text !== undefined) {

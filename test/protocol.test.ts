@@ -318,7 +318,10 @@ describe("parseReplyInput", () => {
   it("rejects a missing messageId, empty text and oversize text", () => {
     assert.equal(parseReplyInput({ text: "ok" }).ok, false);
     assert.equal(parseReplyInput({ messageId: "m-1", text: "" }).ok, false);
-    assert.equal(parseReplyInput({ messageId: "m-1", text: "x".repeat(4001) }).ok, false);
+    const reply = (length: number) =>
+      parseReplyInput({ messageId: "m-1", text: "x".repeat(length) });
+    assert.equal(reply(100_000).ok, true);
+    assert.equal(reply(100_001).ok, false);
   });
 
   it("accepts a question with options and a free answer, trimmed", () => {
