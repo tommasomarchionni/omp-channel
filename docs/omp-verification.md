@@ -317,3 +317,25 @@ yielded one message and recorded every call. The event shapes were read first fr
 | Drafts with a real model, in the terminal interface, over many messages        | not verified                                                                          |
 
 The remote connections of `omp` itself were not watched in this run (no network guard).
+
+## Order of the work (01/12/2026, Oh My Pi 19.4.1, RPC mode)
+
+The `omp` command 19.4.1 in RPC mode, with the same flags and the same kind of fresh home as the
+drafts run above: one provider, a scripted endpoint on `127.0.0.1` that speaks the OpenAI chat
+completions stream. No real model was used. The endpoint answered one message in five requests: each
+of the first four streamed thinking (`reasoning_content`) and then tool calls (`read`; a failing
+`bash`; `read` and a slower `bash` in one answer; `reply`), the fifth a short text. An adapter module
+yielded the message and recorded every call. The order of the Oh My Pi events was read from the RPC
+frames of the same run.
+
+| Check                                                                       | Result                                                                                                  |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Events: `thinking_start`/`thinking_end` before the tool starts of an answer | observed in each answer; the two tools of one answer both started before either ended                   |
+| Activity and reasoning with `order`, sorted by it                           | pass: thinking 0, `read` 1, thinking 2, `bash` 3 (`failed`), thinking 4, `read` 5, `bash` 6, thinking 7 |
+| `done` or `failed` keeps the order of `running`                             | pass for the 4 reported uses; the `reply` tool was not reported and took no number                      |
+| Reasoning: one `block` per answer, the same `order` on its pieces           | pass: blocks 0 to 3, `seq` 0 to 4, the last piece empty, `final`, with block 3                          |
+| Joined reasoning text                                                       | blocks separated by a blank line, as before                                                             |
+| The same run with an adapter without `reasoning`                            | pass: activity orders 0, 1, 2, 3, no gap for the thinking; the same reply                               |
+| Order with a real model, in the terminal interface, over HTTP               | not verified                                                                                            |
+
+The remote connections of `omp` itself were not watched in this run (no network guard).

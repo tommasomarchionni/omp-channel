@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { buildActivity, messageIdsIn, type OutboundActivity } from "./protocol.js";
 import { activityText } from "./redact.js";
+import { Timeline } from "./timeline.js";
 import { textsOf } from "./turn.js";
 
 /** Tool uses reported for one message. */
@@ -34,6 +35,8 @@ export interface ActivityOptions {
   /** Tools whose use is not reported. */
   readonly ignored: ReadonlySet<string>;
   readonly log: (line: string) => void;
+  /** Numbers the work on each message, shared with the reasoning reports. */
+  readonly timeline?: Timeline | undefined;
   readonly now?: (() => Date) | undefined;
   readonly newId?: (() => string) | undefined;
 }
@@ -43,6 +46,8 @@ interface Use {
   readonly replyTo: string;
   readonly activityId: string;
   readonly text: string;
+  /** Taken when the tool started: every report about the use carries it. */
+  readonly order: number;
 }
 
 /**
@@ -53,6 +58,7 @@ interface Use {
  */
 export class ActivityReports {
   readonly #options: ActivityOptions;
+  readonly #timeline: Timeline;
   /** Message ids the agent has taken and may be working on, oldest first. */
   #messages: string[] = [];
   readonly #uses = new Map<string, Use>();
@@ -64,6 +70,7 @@ export class ActivityReports {
 
   constructor(options: ActivityOptions) {
     this.#options = options;
+    this.#timeline = options.timeline ?? new Timeline();
   }
 
   /** A message entered the session. */
@@ -107,6 +114,8 @@ export class ActivityReports {
       replyTo,
       activityId: this.#newId(),
       text: activityText(tool.toolName, tool.intent, tool.args),
+      // Now, while the event is handled: a report that is dropped later still has its number.
+      order: this.#timeline.next(replyTo),
     };
     remember(this.#uses, tool.toolCallId, use);
     this.#report(use, "running");
@@ -143,7 +152,7 @@ export class ActivityReports {
     const activity = buildActivity(
       use.conversationId,
       use.replyTo,
-      { activityId: use.activityId, state, text: use.text },
+      { activityId: use.activityId, state, text: use.text, order: use.order },
       { messageId: this.#newId(), at: this.#options.now?.() ?? new Date() },
     );
     this.#waiting += 1;

@@ -55,12 +55,15 @@ export interface ChannelAdapter {
   failure?(failure: OutboundFailure): Promise<void>;
   /**
    * Reports a tool the agent is using for a message, or how that use ended. Best effort: a report
-   * that is refused is logged and not sent again. Without it no activity is collected.
+   * that is refused is logged and not sent again. Without it no activity is collected. `order`
+   * places the use among the blocks of thinking of the message (docs/protocol.md, section 11.1).
    */
   activity?(activity: OutboundActivity): Promise<void>;
   /**
    * Reports a piece of the agent's reasoning for a message. Best effort: a piece that is refused is
-   * logged and not sent again. Without it no reasoning is collected.
+   * logged and not sent again. Without it no reasoning is collected. `block` says which block of
+   * thinking the piece belongs to, and `order` places that block among the tool uses of the message
+   * (docs/protocol.md, section 11.1).
    */
   reasoning?(reasoning: OutboundReasoning): Promise<void>;
   /**

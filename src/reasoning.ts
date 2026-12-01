@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { buildReasoning, messageIdsIn, type OutboundReasoning } from "./protocol.js";
 import { cleanReasoning, HIDDEN_MARK, openKeyBlockAt, SECRET_LEAD } from "./redact.js";
+import { Timeline } from "./timeline.js";
 import { textsOf } from "./turn.js";
 
 /** The most text one report carries, in characters. */
@@ -22,7 +23,7 @@ const BLOCK_SEPARATOR = "\n\n";
 
 /** The events of Oh My Pi's `message_update` that carry thinking. Other events are not read. */
 export type ThinkingEvent =
-  | { readonly type: "thinking_start"; readonly contentIndex: number }
+  | { readonly type: "thinking_start"; readonly contentIndex: number; readonly partial?: unknown }
   | { readonly type: "thinking_delta"; readonly contentIndex: number; readonly delta: string }
   | { readonly type: "thinking_end"; readonly contentIndex: number };
 
@@ -31,40 +32,61 @@ export interface ReasoningOptions {
   /** The conversation of a message that has no reply or report yet, undefined otherwise. */
   readonly conversationOfOpen: (messageId: string) => string | undefined;
   readonly log: (line: string) => void;
+  /** Numbers the work on each message, shared with the activity reports. */
+  readonly timeline?: Timeline | undefined;
   readonly now?: (() => Date) | undefined;
   readonly newId?: (() => string) | undefined;
   /** Time between two sendings of the text that has gathered (tests shorten it). */
   readonly intervalMs?: number | undefined;
 }
 
+/** One block of thinking of a message, from its `thinking_start`. */
+interface Block {
+  /** 0 for the first block of the message, then 1, 2 and so on. */
+  readonly index: number;
+  /** When the block started in the work on the message (the shared timeline). */
+  readonly order: number;
+  /** Raw text of the block not reported yet. Pieces are cut from here. */
+  buffer: string;
+  /** A run with no break was hidden: what follows of it is dropped. */
+  skipping: boolean;
+  /** Text of the block was taken in. */
+  hasText: boolean;
+  /** The block ended (its end or a later block was seen): what is left can leave whole. */
+  complete: boolean;
+}
+
 interface Message {
   readonly conversationId: string;
-  /** Cleaned text waiting to leave is cut from here; this is the raw text since the last report. */
-  buffer: string;
+  /** Blocks whose text has not all left yet, oldest first. Only the newest can take more. */
+  pending: Block[];
+  /** Blocks started for the message so far. */
+  blocks: number;
+  /** The newest block that took text: a last piece with no text carries it. */
+  lastWithText: Block | undefined;
   /** Bytes taken in so far, for the limit. */
   taken: number;
   seq: number;
   truncated: boolean;
   /** Something was taken in, so the next block starts after a blank line. */
   hasText: boolean;
-  separatorDue: boolean;
-  /** A run with no break was hidden: what follows of it is dropped. */
-  skipping: boolean;
 }
 
 /**
  * Tells the service what the agent thinks while it works on a message (docs/protocol.md,
- * "Reasoning"). The text of a message is cut into pieces at places where no secret can be split,
- * cleaned, and sent in order, one report at a time, about twice a second. The work belongs to the
- * newest open message of the last prompt that carried one. Nothing is said about a prompt typed at
- * the terminal. The reports never hold the agent back.
+ * "Reasoning"). The text of each block of thinking is cut into pieces at places where no secret can
+ * be split, cleaned, and sent in order, one report at a time, about twice a second; a piece never
+ * holds text of two blocks. Each block takes its number in the work on the message when it starts
+ * (`Timeline`). The work belongs to the newest open message of the last prompt that carried one.
+ * Nothing is said about a prompt typed at the terminal. The reports never hold the agent back.
  */
 export class ReasoningReports {
   readonly #options: ReasoningOptions;
+  readonly #timeline: Timeline;
   #messages: string[] = [];
   readonly #states = new Map<string, Message>();
-  /** The block of thinking being written, by its index in the message, and the message it is for. */
-  readonly #blocks = new Map<number, string>();
+  /** The block of thinking being written, by its index in the answer, and the message it is for. */
+  readonly #blocks = new Map<number, { readonly replyTo: string; readonly block: Block }>();
   /** Messages that have their last report: nothing more is said about them. */
   readonly #closed = new Set<string>();
   #queue: Promise<void> = Promise.resolve();
@@ -75,6 +97,7 @@ export class ReasoningReports {
 
   constructor(options: ReasoningOptions) {
     this.#options = options;
+    this.#timeline = options.timeline ?? new Timeline();
   }
 
   /** A message entered the session. */
@@ -102,17 +125,24 @@ export class ReasoningReports {
     if (typeof event !== "object" || event === null) {
       return;
     }
-    const thinking = event as Partial<ThinkingEvent> & { type?: unknown };
+    const thinking = event as Partial<ThinkingEvent> & { type?: unknown; partial?: unknown };
     const index = thinking.contentIndex;
     if (typeof index !== "number") {
       return;
     }
     if (thinking.type === "thinking_start") {
-      this.#begin(index);
+      this.#begin(index, thinking.partial);
     } else if (thinking.type === "thinking_delta" && typeof thinking.delta === "string") {
       this.#add(index, thinking.delta);
     } else if (thinking.type === "thinking_end") {
+      const entry = this.#blocks.get(index);
       this.#blocks.delete(index);
+      if (entry !== undefined) {
+        entry.block.complete = true;
+        if (entry.block.buffer !== "") {
+          this.#schedule();
+        }
+      }
     }
   }
 
@@ -121,15 +151,15 @@ export class ReasoningReports {
    * Resolves when the reports made so far have left, or after a short wait.
    */
   finish(messageId: string): Promise<void> | undefined {
-    for (const [index, owner] of this.#blocks) {
-      if (owner === messageId) {
+    for (const [index, entry] of this.#blocks) {
+      if (entry.replyTo === messageId) {
         this.#blocks.delete(index);
       }
     }
     const state = this.#states.get(messageId);
     this.#states.delete(messageId);
     this.#remember(messageId);
-    if (state !== undefined && (state.seq > 0 || state.buffer !== "")) {
+    if (state !== undefined && (state.seq > 0 || state.pending.some((b) => b.buffer !== ""))) {
       this.#drain(messageId, state, true);
     }
     return this.#waiting === 0
@@ -145,59 +175,93 @@ export class ReasoningReports {
     this.#stop();
   }
 
-  #begin(index: number): void {
+  #begin(index: number, partial: unknown): void {
+    this.#blocks.delete(index);
+    if (!isReadableThinking(partial, index)) {
+      // A redacted block has no text to report: it takes no number.
+      return;
+    }
     const target = [...this.#messages]
       .reverse()
       .find((id) => this.#options.conversationOfOpen(id) !== undefined && !this.#closed.has(id));
-    if (target === undefined) {
-      this.#blocks.delete(index);
+    const conversationId =
+      target === undefined ? undefined : this.#options.conversationOfOpen(target);
+    if (target === undefined || conversationId === undefined) {
       return;
     }
-    this.#blocks.set(index, target);
-    const state = this.#states.get(target);
-    if (state?.hasText === true) {
-      state.separatorDue = true;
-    }
-  }
-
-  #add(index: number, delta: string): void {
-    const replyTo = this.#blocks.get(index);
-    if (replyTo === undefined || delta === "") {
-      return;
-    }
-    const conversationId = this.#options.conversationOfOpen(replyTo);
-    if (conversationId === undefined || this.#closed.has(replyTo)) {
-      // The message is answered: a delta after that is not said.
-      this.#blocks.delete(index);
-      return;
-    }
-    let state = this.#states.get(replyTo);
+    let state = this.#states.get(target);
     if (state === undefined) {
       state = {
         conversationId,
-        buffer: "",
+        pending: [],
+        blocks: 0,
+        lastWithText: undefined,
         taken: 0,
         seq: 0,
         truncated: false,
         hasText: false,
-        separatorDue: false,
-        skipping: false,
       };
-      remember(this.#states, replyTo, state);
+      remember(this.#states, target, state);
+    }
+    if (state.truncated) {
+      // Nothing more is taken for the message: the block would never be reported.
+      return;
+    }
+    // A new block ends the ones before it: their late text is not taken, and the rest can leave.
+    for (const [other, entry] of this.#blocks) {
+      if (entry.replyTo === target) {
+        this.#blocks.delete(other);
+      }
+    }
+    for (const block of state.pending) {
+      block.complete = true;
+    }
+    const block: Block = {
+      index: state.blocks,
+      order: this.#timeline.next(target),
+      buffer: "",
+      skipping: false,
+      hasText: false,
+      complete: false,
+    };
+    state.blocks += 1;
+    state.pending.push(block);
+    this.#blocks.set(index, { replyTo: target, block });
+  }
+
+  #add(index: number, delta: string): void {
+    const entry = this.#blocks.get(index);
+    if (entry === undefined || delta === "") {
+      return;
+    }
+    const { replyTo, block } = entry;
+    const state = this.#states.get(replyTo);
+    if (
+      state === undefined ||
+      this.#options.conversationOfOpen(replyTo) === undefined ||
+      this.#closed.has(replyTo)
+    ) {
+      // The message is answered: a delta after that is not said.
+      this.#blocks.delete(index);
+      return;
     }
     if (state.truncated) {
       return;
     }
-    let text = state.separatorDue ? `${BLOCK_SEPARATOR}${delta}` : delta;
-    state.separatorDue = false;
+    let text = !block.hasText && state.hasText ? `${BLOCK_SEPARATOR}${delta}` : delta;
     const room = MAX_REASONING_BYTES - state.taken;
     if (Buffer.byteLength(text) > room) {
       text = fitBytes(text, room);
       state.truncated = true;
     }
+    if (text === "") {
+      return;
+    }
     state.taken += Buffer.byteLength(text);
-    state.hasText = state.hasText || text !== "";
-    state.buffer += text;
+    state.hasText = true;
+    state.lastWithText = block;
+    block.hasText = true;
+    block.buffer += text;
     this.#schedule();
   }
 
@@ -217,7 +281,7 @@ export class ReasoningReports {
     this.#timer = undefined;
   }
 
-  /** One report for each message that has text waiting. */
+  /** The reports of each message that has text waiting. */
   #tick(): void {
     let more = false;
     for (const [replyTo, state] of this.#states) {
@@ -226,34 +290,51 @@ export class ReasoningReports {
         continue;
       }
       this.#drain(replyTo, state, false);
-      more = more || state.buffer !== "";
+      more = more || state.pending.some((block) => block.buffer !== "");
     }
     if (more) {
       this.#schedule();
     }
   }
 
-  /** Sends the next piece of a message, or, when it is the last, all that is left. */
+  /**
+   * Sends what can leave of a message. The blocks that ended leave whole, then the next piece of
+   * the block being written. When it is the last report, all that is left leaves, block by block.
+   */
   #drain(replyTo: string, state: Message, final: boolean): void {
     if (!final) {
-      const piece = takePiece(state);
-      const cleaned = piece === undefined ? "" : cleanReasoning(piece);
-      if (cleaned !== "") {
-        this.#report(replyTo, state, cleaned, false);
+      while (state.pending[0]?.complete === true) {
+        const block = state.pending.shift() as Block;
+        for (const piece of rest(block)) {
+          this.#report(replyTo, state, block, piece, false);
+        }
+      }
+      const current = state.pending[0];
+      if (current !== undefined) {
+        const piece = takePiece(current);
+        const cleaned = piece === undefined ? "" : cleanReasoning(piece);
+        if (cleaned !== "") {
+          this.#report(replyTo, state, current, cleaned, false);
+        }
       }
       return;
     }
-    // The whole rest is cleaned in one go, so a secret that was waiting for its end is seen whole;
-    // then no cut can split one, and the pieces keep to the limit of a report.
-    const rest = state.skipping ? state.buffer.replace(/^\S*/, "") : state.buffer;
-    state.buffer = "";
-    const pieces = splitSymbols(cleanReasoning(rest), MAX_REASONING_PER_REPORT);
-    pieces.forEach((piece, at) => {
-      this.#report(replyTo, state, piece, at === pieces.length - 1);
+    const pieces = state.pending
+      .splice(0)
+      .flatMap((block) => rest(block).map((piece) => ({ block, piece })));
+    if (pieces.length === 0) {
+      // All the text has left: the last piece is empty, with the block of the last text.
+      if (state.lastWithText === undefined) {
+        return;
+      }
+      pieces.push({ block: state.lastWithText, piece: "" });
+    }
+    pieces.forEach(({ block, piece }, at) => {
+      this.#report(replyTo, state, block, piece, at === pieces.length - 1);
     });
   }
 
-  #report(replyTo: string, state: Message, text: string, final: boolean): void {
+  #report(replyTo: string, state: Message, block: Block, text: string, final: boolean): void {
     if (this.#waiting >= MAX_WAITING_REASONING) {
       if (!this.#dropped) {
         this.#options.log("reasoning reports are dropped: the service is too slow");
@@ -264,7 +345,14 @@ export class ReasoningReports {
     const report = buildReasoning(
       state.conversationId,
       replyTo,
-      { seq: state.seq, text, final, truncated: state.truncated },
+      {
+        seq: state.seq,
+        text,
+        final,
+        truncated: state.truncated,
+        block: block.index,
+        order: block.order,
+      },
       { messageId: this.#newId(), at: this.#options.now?.() ?? new Date() },
     );
     state.seq += 1;
@@ -350,6 +438,32 @@ export function takePiece(state: { buffer: string; skipping: boolean }): string 
   }
   state.buffer = text.slice(cut);
   return text.slice(0, cut);
+}
+
+/** What is left of a block that ended, cleaned in one go and cut to the limit of a report. */
+function rest(block: Block): string[] {
+  // The whole rest is cleaned at once, so a secret that was waiting for its end is seen whole;
+  // then no cut can split one.
+  const text = block.skipping ? block.buffer.replace(/^\S*/, "") : block.buffer;
+  block.buffer = "";
+  block.skipping = false;
+  const cleaned = cleanReasoning(text);
+  return cleaned === "" ? [] : splitSymbols(cleaned, MAX_REASONING_PER_REPORT);
+}
+
+/**
+ * False for a block that Oh My Pi holds as something other than readable thinking, such as a
+ * redacted block. Without the message being written, the block counts as thinking.
+ */
+function isReadableThinking(partial: unknown, index: number): boolean {
+  const content =
+    typeof partial === "object" && partial !== null
+      ? (partial as { content?: unknown }).content
+      : undefined;
+  const block = Array.isArray(content) ? (content[index] as unknown) : undefined;
+  const type =
+    typeof block === "object" && block !== null ? (block as { type?: unknown }).type : undefined;
+  return typeof type !== "string" || type === "thinking";
 }
 
 /** The largest index up to `max` characters that does not split a surrogate pair. */
