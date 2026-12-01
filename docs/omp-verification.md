@@ -296,3 +296,24 @@ run (unit tests cover them).
 Not verified in a live Oh My Pi session: `images` in a `reply` call from a real model, and the
 working folder that Oh My Pi gives the tool (`ctx.cwd`). Covered by automated tests with a fake Oh My
 Pi, a loopback service and a module adapter.
+
+## Drafts (01/12/2026, Oh My Pi 19.4.0, RPC mode)
+
+The `omp` command 19.4.0 in RPC mode (`--no-ui --offline --no-session --no-extensions -e
+dist/index.js`), with a fresh home whose `models.yml` names one provider: a scripted endpoint on
+`127.0.0.1` that speaks the OpenAI chat completions stream. No real model was used. An adapter module
+yielded one message and recorded every call. The event shapes were read first from the
+`@oh-my-pi/pi-ai` types installed with the devDependency (19.2.1), then seen in this run: `toolcall_delta` carries `delta` (a piece of the JSON arguments) and
+`partial` (the message being written, whose block at `contentIndex` has the tool `name`);
+`text_delta` carries `delta`; `message_end` closes each answer.
+
+| Check                                                                          | Result                                                                                |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `reply` arguments in 12 pieces, cut inside a `\u` escape and an escaped pair   | pass: 4 reports under one `draftId`, the last `final`, joined text equal to the reply |
+| The reply after the drafts                                                     | pass: the same text as without drafts, sent after the last draft                      |
+| `replies.plainText`: the prompt and the `reply` description ask for plain text | pass, seen in the requests the endpoint received                                      |
+| Plain text, then a `read` call, then the answer                                | pass: two `draftId`s, each ending `final`; the reply is the final text                |
+| The same two runs with an adapter without `draft`                              | pass: the same replies, no draft                                                      |
+| Drafts with a real model, in the terminal interface, over many messages        | not verified                                                                          |
+
+The remote connections of `omp` itself were not watched in this run (no network guard).

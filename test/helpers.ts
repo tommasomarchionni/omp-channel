@@ -16,6 +16,7 @@ export interface LifecycleEvent {
     | "session_shutdown"
     | "message_start"
     | "message_update"
+    | "message_end"
     | "tool_execution_start"
     | "tool_execution_end"
     | "tool_call";

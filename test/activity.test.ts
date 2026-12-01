@@ -319,13 +319,13 @@ describe("activity reports", () => {
   });
 
   it("are on by default", () => {
-    assert.deepEqual(config.reports, { activity: true, reasoning: true });
+    assert.deepEqual(config.reports, { activity: true, reasoning: true, drafts: true });
     const file = loadConfig({
       env: {},
       cwd: "/",
       readText: () => '{"reports":{"activity":false}}',
     });
-    assert.deepEqual(file.reports, { activity: false, reasoning: true });
+    assert.deepEqual(file.reports, { activity: false, reasoning: true, drafts: true });
   });
 });
 

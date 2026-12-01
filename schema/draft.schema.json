@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/omp-channel/schema/draft.schema.json",
+  "title": "Draft (agent to adapter)",
+  "description": "A piece of the answer the agent is writing to a message, before its reply. Given to the draft method of a custom adapter.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["conversationId", "messageId", "replyTo", "draftId", "text", "final", "seq", "at"],
+  "properties": {
+    "conversationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "messageId": {
+      "description": "The messageId of the message being answered.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "replyTo": {
+      "description": "The same value the reply will carry in replyTo.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "draftId": {
+      "description": "A new draftId replaces the previous draft of the message.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
+    },
+    "text": {
+      "description": "Only what follows the text already reported for this draftId. At most 4000 characters; may be empty.",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "final": { "type": "boolean" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}

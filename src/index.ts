@@ -33,6 +33,7 @@ export {
   IMAGE_MAX_BYTES,
   REPLY_MAX_IMAGES,
   type ActivityState,
+  type DraftReport,
   type ImageMediaType,
   type ImageRefusal,
   type ImagesReceipt,

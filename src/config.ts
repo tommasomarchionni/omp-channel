@@ -42,6 +42,11 @@ export interface RepliesConfig {
   readonly fromFinalText: boolean;
   /** Let the reply tool send image files with a reply. */
   readonly images: boolean;
+  /**
+   * Ask the model to answer with its own text and to use the reply tool only for a question or
+   * images. The final text becomes the reply, so it needs `fromFinalText`.
+   */
+  readonly plainText: boolean;
 }
 
 export interface ReportsConfig {
@@ -49,6 +54,8 @@ export interface ReportsConfig {
   readonly activity: boolean;
   /** Send the reasoning of the agent for a message, when the adapter takes it. */
   readonly reasoning: boolean;
+  /** Send the answer while the model writes it, when the adapter takes it. */
+  readonly drafts: boolean;
 }
 
 export interface ContextConfig {
@@ -130,6 +137,11 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
     context: ContextConfig;
   };
 
+  if (parsed.replies.plainText && !parsed.replies.fromFinalText) {
+    throw new ConfigError(
+      "replies.plainText needs replies.fromFinalText: the final text is the reply",
+    );
+  }
   const service = parsed.service === undefined ? undefined : loadService(parsed.service, sources);
 
   return {

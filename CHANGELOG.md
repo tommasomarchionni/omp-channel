@@ -5,6 +5,18 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- Drafts: the answer while the model writes it, before the reply (`ChannelAdapter.draft`,
+  `DraftReport`, `schema/draft.schema.json`, docs/protocol.md section 12). The text comes from the
+  `reply` call as Oh My Pi streams its arguments and, with the new `replies.plainText`, from the
+  plain text of the model. Each source has its own `draftId` and ends with `final: true`; the text is
+  cleaned like reasoning and never goes past `limits.maxReplyLength`. The reply is sent as before and
+  never waits for a draft. Only adapter modules take drafts; `reports.drafts: false` turns them off.
+- `replies.plainText` (default `false`): the model is asked to answer with plain text, which becomes
+  the reply, and to use `reply` only for questions and images. It needs `replies.fromFinalText`. In
+  TypeScript, a `ChannelConfig` built by hand now needs `replies.plainText` and `reports.drafts`.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added
