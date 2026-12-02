@@ -5,6 +5,17 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-02
+
+### Added
+
+- Context use and compaction on request. A `context` report (`reports.context`, default true) tells the
+  service the window, the tokens used and the model, throttled and never invented; an inbound `compact`
+  event asks the agent to compact its context and the outcome comes back as `compacted` (done or failed,
+  with a code, before and after sizes and the compaction summary). New optional adapter methods
+  `context`, `compacted` and `start` (docs/protocol.md sections 13 and 14). Adapters and services
+  that do not know them are not affected.
+
 ## [0.11.0] - 2026-12-01
 
 ### Added
