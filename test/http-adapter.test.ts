@@ -44,8 +44,16 @@ function fakeService(responder: (call: Call) => Response | Promise<Response>) {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-function adapterWith(fetchFn: typeof fetch, logs: string[] = []): ChannelAdapter {
-  const config = serviceConfig();
+function adapterWith(
+  fetchFn: typeof fetch,
+  logs: string[] = [],
+  paths: Record<string, string> = {},
+): ChannelAdapter {
+  const loaded = serviceConfig();
+  const config =
+    loaded.service === undefined
+      ? loaded
+      : { ...loaded, service: { ...loaded.service, paths: { ...loaded.service.paths, ...paths } } };
   if (config.service === undefined) {
     throw new Error("service expected");
   }
@@ -248,6 +256,43 @@ describe("HTTP transport", () => {
     await adapterWith(service.fetchFn).failure?.(report);
     assert.equal(service.calls[0]?.url, "https://chat.example.com/api/failures");
     assert.deepEqual(service.calls[0]?.body, report);
+  });
+
+  it("posts context reports and compaction outcomes only to the paths that are configured", async () => {
+    const report = {
+      type: "context",
+      contextTokens: 32_000,
+      usedTokens: 4_000,
+      estimate: true,
+      at: "2026-12-01T10:00:00.000Z",
+    } as const;
+    const outcome = {
+      type: "compacted",
+      conversationId: "c1",
+      requestId: "k1",
+      outcome: "done",
+      at: "2026-12-01T10:00:00.000Z",
+    } as const;
+    const plain = adapterWith(fakeService(() => new Response(null, { status: 204 })).fetchFn);
+    assert.equal(plain.context, undefined);
+    assert.equal(plain.compacted, undefined);
+    const service = fakeService(() => new Response(null, { status: 204 }));
+    const adapter = adapterWith(service.fetchFn, [], {
+      context: "/agent/context",
+      compacted: "/agent/compacted",
+    });
+    await adapter.context?.(report);
+    await adapter.compacted?.(outcome);
+    assert.deepEqual(
+      service.calls.map((call) => [call.method, call.url, call.body]),
+      [
+        ["POST", "https://chat.example.com/api/agent/context", report],
+        ["POST", "https://chat.example.com/api/agent/compacted", outcome],
+      ],
+    );
+    const refusing = fakeService(() => new Response(null, { status: 500 }));
+    const refused = adapterWith(refusing.fetchFn, [], { compacted: "/agent/compacted" });
+    await assert.rejects(refused.compacted?.(outcome) ?? Promise.resolve(), AdapterError);
   });
 
   it("reports HTTP failures by status only, without the key or the body", async () => {

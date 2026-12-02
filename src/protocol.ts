@@ -70,7 +70,26 @@ export interface CloseEvent {
   readonly conversationId: string;
 }
 
-export type InboundEvent = MessageEvent | InterruptEvent | CloseEvent;
+/** Instructions of a compaction have at most this many characters. */
+export const COMPACT_MAX_INSTRUCTIONS_LENGTH = 2_000;
+
+/**
+ * Asks the agent to compact its context: Oh My Pi replaces the older part of the session with a
+ * summary. Runs once per `requestId`, only for the open conversation, only while `expiresAt` is
+ * in the future, and never inside a run (docs/protocol.md, section 3.6).
+ */
+export interface CompactEvent {
+  readonly type: "compact";
+  readonly conversationId: string;
+  /** Unique id of the request. The outcome carries it; a request runs once. */
+  readonly requestId: string;
+  /** ISO 8601. A request that has not started by then is answered as expired. */
+  readonly expiresAt: string;
+  /** What the summary should keep, handed to Oh My Pi as the instructions of the compaction. */
+  readonly instructions?: string;
+}
+
+export type InboundEvent = MessageEvent | InterruptEvent | CloseEvent | CompactEvent;
 
 /** A question has at most this many characters. */
 export const QUESTION_MAX_TEXT_LENGTH = 300;
@@ -238,6 +257,62 @@ export interface OutboundActivity {
   readonly at: string;
 }
 
+/** A model name in a report has at most this many characters. */
+export const MODEL_MAX_LENGTH = 200;
+
+/**
+ * How full the context of the agent is (docs/protocol.md, section 13). `contextTokens` is the
+ * window of the model, `usedTokens` what the session takes of it, both as Oh My Pi gives them.
+ */
+export interface OutboundContext {
+  readonly type: "context";
+  /** The open conversation, absent when none is open. */
+  readonly conversationId?: string;
+  readonly contextTokens: number;
+  readonly usedTokens: number;
+  /** True when `usedTokens` is an estimate of Oh My Pi rather than a count of the model provider. */
+  readonly estimate: boolean;
+  /** `provider/id` of the model, when Oh My Pi names it. */
+  readonly model?: string;
+  readonly at: string;
+}
+
+/** The window and the model when the agent starts, as the `start` hook of an adapter gets them. */
+export interface AgentStart {
+  readonly contextTokens?: number;
+  readonly model?: string;
+  readonly at: string;
+}
+
+export type CompactOutcome = "done" | "failed";
+/**
+ * Why a compaction failed: `expired` (not started by `expiresAt`), `busy` (another compaction runs
+ * or waits), `not-current` (not the open conversation), `closed` (the session ended or switched
+ * before it ran), `error` (Oh My Pi refused it or it failed).
+ */
+export type CompactFailureCode = "expired" | "busy" | "not-current" | "closed" | "error";
+
+/** A compaction summary in an outcome has at most this many characters. */
+export const COMPACT_SUMMARY_MAX_LENGTH = 8_000;
+
+/** The outcome of a `compact` request. */
+export interface OutboundCompacted {
+  readonly type: "compacted";
+  readonly conversationId: string;
+  readonly requestId: string;
+  readonly outcome: CompactOutcome;
+  /** Present when the outcome is `failed`. */
+  readonly code?: CompactFailureCode;
+  /** The context use before and after, when Oh My Pi gives them (`done` only). */
+  readonly beforeTokens?: number;
+  readonly afterTokens?: number;
+  /** The summary Oh My Pi wrote, secrets hidden and cut at COMPACT_SUMMARY_MAX_LENGTH (`done` only). */
+  readonly summary?: string;
+  /** One line for a person, secrets hidden (`failed` only). */
+  readonly reason?: string;
+  readonly at: string;
+}
+
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 const ID_PATTERN = /^[A-Za-z0-9._:-]+$/;
@@ -256,6 +331,7 @@ const ALLOWED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ],
   interrupt: ["type", "conversationId"],
   close: ["type", "conversationId"],
+  compact: ["type", "conversationId", "requestId", "expiresAt", "instructions"],
 };
 
 export function parseInboundEvent(
@@ -276,6 +352,8 @@ export function parseInboundEvent(
   switch (raw.type) {
     case "message":
       return parseMessage(raw, limits);
+    case "compact":
+      return parseCompact(raw);
     case "interrupt":
     case "close": {
       const conversation = parseId(raw.conversationId, "conversationId");
@@ -341,6 +419,36 @@ function parseMessage(raw: Record<string, unknown>, limits: Limits): ParseResult
     ...(replyTo === undefined ? {} : { replyTo }),
     ...(context === undefined ? {} : { context }),
     attribution: raw.attribution,
+  };
+  return { ok: true, value };
+}
+
+function parseCompact(raw: Record<string, unknown>): ParseResult<InboundEvent> {
+  const conversation = parseId(raw.conversationId, "conversationId");
+  if (!conversation.ok) {
+    return conversation;
+  }
+  const requestId = parseId(raw.requestId, "requestId");
+  if (!requestId.ok) {
+    return requestId;
+  }
+  if (typeof raw.expiresAt !== "string" || !isIsoTimestamp(raw.expiresAt)) {
+    return fail("expiresAt must be an ISO 8601 timestamp");
+  }
+  let instructions: string | undefined;
+  if (raw.instructions !== undefined) {
+    const parsed = parseText(raw.instructions, COMPACT_MAX_INSTRUCTIONS_LENGTH);
+    if (!parsed.ok) {
+      return fail(`instructions: ${parsed.reason}`);
+    }
+    instructions = parsed.value;
+  }
+  const value: CompactEvent = {
+    type: "compact",
+    conversationId: conversation.value,
+    requestId: requestId.value,
+    expiresAt: raw.expiresAt,
+    ...(instructions === undefined ? {} : { instructions }),
   };
   return { ok: true, value };
 }
@@ -678,6 +786,53 @@ export function buildDraft(
     seq: piece.seq,
     at: at.toISOString(),
   };
+}
+
+export function buildContext(
+  conversationId: string | undefined,
+  reading: { contextTokens: number; usedTokens: number; model?: string | undefined },
+  at: Date,
+): OutboundContext {
+  return {
+    type: "context",
+    ...(conversationId === undefined ? {} : { conversationId }),
+    contextTokens: reading.contextTokens,
+    usedTokens: reading.usedTokens,
+    // Oh My Pi gives an estimate: the last usage the provider reported plus a local count of what
+    // came after it (docs/protocol.md, section 13).
+    estimate: true,
+    ...(reading.model === undefined ? {} : { model: reading.model }),
+    at: at.toISOString(),
+  };
+}
+
+export function buildCompacted(
+  conversationId: string,
+  requestId: string,
+  result:
+    | {
+        outcome: "done";
+        beforeTokens?: number | undefined;
+        afterTokens?: number | undefined;
+        summary?: string | undefined;
+      }
+    | { outcome: "failed"; code: CompactFailureCode; reason?: string | undefined },
+  at: Date,
+): OutboundCompacted {
+  const body =
+    result.outcome === "done"
+      ? {
+          outcome: "done" as const,
+          ...(result.beforeTokens === undefined ? {} : { beforeTokens: result.beforeTokens }),
+          ...(result.afterTokens === undefined ? {} : { afterTokens: result.afterTokens }),
+          ...(result.summary === undefined ? {} : { summary: result.summary }),
+        }
+      : {
+          outcome: "failed" as const,
+          code: result.code,
+          ...(result.reason === undefined ? {} : { reason: result.reason }),
+        };
+  return { type: "compacted", conversationId, requestId, ...body, at: at.toISOString() };
 }
 
 export function buildStatus(conversationId: string, status: AgentStatus, at: Date): OutboundStatus {

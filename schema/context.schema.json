@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/omp-channel/schema/context.schema.json",
+  "title": "Context report (agent to service)",
+  "description": "How full the context of the agent is: the window of the model and the tokens the session takes of it, as Oh My Pi gives them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "contextTokens", "usedTokens", "estimate", "at"],
+  "properties": {
+    "type": { "const": "context" },
+    "conversationId": {
+      "description": "The open conversation. Absent when none is open.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "contextTokens": {
+      "description": "The context window of the model, in tokens.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "usedTokens": {
+      "description": "The tokens the session takes of the window. It can exceed the window.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "estimate": {
+      "description": "True when usedTokens is an estimate of Oh My Pi rather than a count of the model provider.",
+      "type": "boolean"
+    },
+    "model": {
+      "description": "provider/id of the model, one line.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}

@@ -365,7 +365,12 @@ describe("reasoning in the extension", () => {
       cwd: "/",
       readText: () => '{"reports":{"reasoning":false}}',
     });
-    assert.deepEqual(file.reports, { activity: true, reasoning: false, drafts: true });
+    assert.deepEqual(file.reports, {
+      activity: true,
+      reasoning: false,
+      drafts: true,
+      context: true,
+    });
   });
 });
 

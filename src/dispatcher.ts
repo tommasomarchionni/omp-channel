@@ -6,6 +6,7 @@ import type { SendUserMessageOptions } from "@oh-my-pi/pi-coding-agent/session/a
 import {
   type AgentStatus,
   buildFailure,
+  type CompactEvent,
   buildReply,
   buildStatus,
   formatForSession,
@@ -55,6 +56,11 @@ export interface DispatcherOptions {
    * when there is nothing to wait for. It must settle on its own in a short time.
    */
   readonly beforeOutcome?: (messageId: string) => Promise<void> | undefined;
+  /**
+   * Takes a `compact` event in its turn among the inbound events. It must not wait for the
+   * compaction. Without it a `compact` event is acknowledged and ignored.
+   */
+  readonly compact?: (event: CompactEvent) => "admitted" | "duplicate";
 }
 
 /**
@@ -152,6 +158,16 @@ export class Dispatcher {
         this.#pending -= 1;
       }
     });
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Runs `fn` after the inbound events submitted before it, and before those submitted after it
+   * are applied. It does not count toward `maxPending`.
+   */
+  exclusive(fn: () => Promise<void>): Promise<void> {
+    const run = this.#queue.then(fn);
     this.#queue = run.catch(() => undefined);
     return run;
   }
@@ -371,6 +387,10 @@ export class Dispatcher {
     const { config, session } = this.#options;
     if (event.type === "message") {
       return this.#applyMessage(event, config);
+    }
+    if (event.type === "compact") {
+      // Deduplicated by requestId, which a redelivery keeps.
+      return this.#options.compact?.(event) ?? "ignored";
     }
 
     const key = deliveryId === undefined ? undefined : `delivery:${deliveryId}`;

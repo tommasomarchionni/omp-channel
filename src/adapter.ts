@@ -1,8 +1,11 @@
 import type {
+  AgentStart,
   DraftReport,
   ImagesReceipt,
   InboundEvent,
   OutboundActivity,
+  OutboundCompacted,
+  OutboundContext,
   OutboundFailure,
   OutboundReasoning,
   OutboundReply,
@@ -72,6 +75,25 @@ export interface ChannelAdapter {
    * happens here. Without it no draft is collected.
    */
   draft?(report: DraftReport): Promise<void>;
+  /**
+   * Reports how full the context of the agent is: the window, the tokens in use and the model
+   * (docs/protocol.md, section 13). Best effort: a report that is refused is logged once and not
+   * sent again. Without it Oh My Pi is not asked for the numbers.
+   */
+  context?(report: OutboundContext): Promise<void>;
+  /**
+   * Reports the outcome of a `compact` request: `done` with the numbers and the summary Oh My Pi
+   * gave, or `failed` with a code and a reason (docs/protocol.md, section 14). Throws when it is not
+   * accepted; it is tried again after 1 and 5 seconds. Without it the outcome is only logged.
+   */
+  compacted?(outcome: OutboundCompacted): Promise<void>;
+  /**
+   * Called once when the agent session starts, with the context window and the model when Oh My Pi
+   * gives them, before `receive` is called, so the adapter can declare them when it registers with
+   * its service. `receive` waits for it at most 5 seconds, and for the start of the session at
+   * most 10 seconds (then this is called without numbers). Optional.
+   */
+  start?(info: AgentStart): Promise<void>;
   /** Tells the service that an interrupt was applied. Optional. */
   interrupt?(conversationId: string): Promise<void>;
   /** Tells the service that a conversation was closed on the agent side. Optional. */

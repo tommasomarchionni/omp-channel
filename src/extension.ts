@@ -5,6 +5,23 @@ import type {
   ExtensionFactory,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { ActivityReports } from "./activity.js";
+import {
+  COMPACT_CLOSED_REASON,
+  COMPACT_SWITCHED_REASON,
+  CompactRequests,
+  type CompactSession,
+  NO_COMPACT_REASON,
+} from "./compact.js";
+import {
+  agentStart,
+  ContextReports,
+  defaultTimer,
+  readContext,
+  type SetTimer,
+  START_TIMEOUT_MS,
+  START_WAIT_MS,
+  withTimeout,
+} from "./context.js";
 import { DraftReports } from "./drafts.js";
 import { ReasoningReports } from "./reasoning.js";
 import { Timeline } from "./timeline.js";
@@ -49,6 +66,10 @@ export interface ChannelExtensionOptions {
   readonly log?: (line: string) => void;
   /** Waits between two attempts to deliver (tests replace it). */
   readonly wait?: (ms: number) => Promise<void>;
+  /** The clock of the reports and requests (tests replace it). */
+  readonly now?: () => Date;
+  /** Sets a timer and returns its cancel function (tests replace it). */
+  readonly timer?: SetTimer;
 }
 
 /**
@@ -60,13 +81,19 @@ export interface ChannelExtensionOptions {
  * - tool hooks, when the adapter takes activity reports: which tools are used for a message;
  * - thinking events, when the adapter takes reasoning reports: what the agent thinks for a message;
  * - text and tool call events, when the adapter takes drafts: the answer while it is written;
- * - the adapter receive loop, when an adapter is given.
+ * - turn, run and compaction events, when the adapter takes context reports: how full it is;
+ * - `compact` requests of the service, run between two runs, and their outcomes;
+ * - the adapter receive loop, when an adapter is given, after its `start` hook when it has one.
  */
 export function createChannelExtension(options: ChannelExtensionOptions): ExtensionFactory {
   return (pi: ExtensionAPI): void => {
     const { config } = options;
     const adapter = options.adapter;
     const log = options.log ?? (() => undefined);
+    const now = options.now ?? (() => new Date());
+    const timer = options.timer ?? defaultTimer;
+    const wait =
+      options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     let context: ExtensionContext | undefined;
 
     const session: SessionPort = {
@@ -78,6 +105,32 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     let activity: ActivityReports | undefined;
     let reasoning: ReasoningReports | undefined;
     let drafts: DraftReports | undefined;
+    const compactSession: CompactSession = {
+      isIdle: () => context?.isIdle() ?? true,
+      hasPendingMessages: () => context?.hasPendingMessages?.() ?? false,
+      compact: async (instructions) => {
+        const ctx = context;
+        if (ctx === undefined || typeof ctx.compact !== "function") {
+          throw new Error(NO_COMPACT_REASON);
+        }
+        await (instructions === undefined ? ctx.compact() : ctx.compact(instructions));
+      },
+      usage: () => readContext(context),
+    };
+    const compacts: CompactRequests = new CompactRequests({
+      session: compactSession,
+      send:
+        adapter?.compacted === undefined
+          ? undefined
+          : async (outcome) => adapter.compacted?.(outcome),
+      activeConversation: () => dispatcher.activeConversation,
+      exclusive: (fn) => dispatcher.exclusive(fn),
+      includeReason: config.failures.includeReason,
+      now,
+      timer,
+      wait,
+      log,
+    });
     const dispatcher = new Dispatcher({
       config,
       session,
@@ -91,7 +144,9 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         );
         return waits.length === 0 ? undefined : Promise.all(waits).then(() => undefined);
       },
+      compact: (event) => compacts.submit(event),
       ...(options.wait === undefined ? {} : { wait: options.wait }),
+      ...(options.now === undefined ? {} : { now: options.now }),
     });
     // One count of the work on each message, for the tool uses and the blocks of thinking alike.
     const timeline = new Timeline();
@@ -134,6 +189,34 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       pi.on("message_end", (event) => reports.ended(event.message));
       drafts = reports;
     }
+    if (config.reports.context && adapter?.context !== undefined) {
+      const reports = new ContextReports({
+        send: async (report) => adapter.context?.(report),
+        conversation: () => dispatcher.activeConversation,
+        now,
+        timer,
+        log,
+      });
+      // Read when a held change is due, so it is the reading of that moment.
+      const read = () => readContext(context);
+      const observe = (ctx: ExtensionContext, force = false): void => {
+        context = ctx;
+        reports.observe(read, { force });
+      };
+      pi.on("session_start", (_event, ctx) => observe(ctx));
+      pi.on("agent_start", (_event, ctx) => observe(ctx));
+      pi.on("turn_end", (_event, ctx) => observe(ctx));
+      pi.on("agent_end", (_event, ctx) => observe(ctx));
+      pi.on("session_compact", (_event, ctx) => observe(ctx, true));
+      pi.on("session_switch", (_event, ctx) => {
+        reports.reset();
+        observe(ctx);
+      });
+    }
+    pi.on("session_compact", (event) => compacts.compacted(event.compactionEntry));
+    pi.on("auto_compaction_start", () => compacts.automatic(true));
+    pi.on("auto_compaction_end", () => compacts.automatic(false));
+
     // A compaction can drop a message from the session before the run ends: note each one here.
     pi.on("message_start", (event) => dispatcher.heard(event.message));
 
@@ -179,6 +262,8 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         if (run === runs) {
           dispatcher.setStatus("free");
         }
+        // A compaction that waited for the run starts now, after the answers.
+        compacts.poke();
       });
     });
 
@@ -188,19 +273,56 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       activity?.reset();
       reasoning?.reset();
       drafts?.reset();
-      await dispatcher.abandon(SWITCHED_REASON);
+      await Promise.all([
+        dispatcher.abandon(SWITCHED_REASON),
+        compacts.abandon(COMPACT_SWITCHED_REASON),
+      ]);
     });
 
     if (adapter !== undefined) {
       const controller = new AbortController();
       pi.on("session_shutdown", async () => {
         // Oh My Pi waits a short time for this handler: report first, then stop the transport.
-        if (dispatcher.hasOpenMessages) {
-          await dispatcher.abandon(CLOSED_REASON);
-        }
+        await Promise.all([
+          dispatcher.hasOpenMessages ? dispatcher.abandon(CLOSED_REASON) : undefined,
+          compacts.abandon(COMPACT_CLOSED_REASON, [0]),
+        ]);
         controller.abort();
       });
-      void runReceiveLoop(adapter, dispatcher, controller.signal, log);
+      const receive = () => {
+        if (!controller.signal.aborted) {
+          void runReceiveLoop(adapter, dispatcher, controller.signal, log);
+        }
+      };
+      const start = adapter.start;
+      if (start === undefined) {
+        receive();
+      } else {
+        // The adapter declares the window and the model when it registers: `receive` follows its
+        // `start`, which waits for the session (or START_WAIT_MS without it).
+        let begun = false;
+        let cancelWait: () => void = () => undefined;
+        const begin = (ctx: ExtensionContext | undefined): void => {
+          if (begun) {
+            return;
+          }
+          begun = true;
+          cancelWait();
+          withTimeout(
+            Promise.resolve().then(() => start.call(adapter, agentStart(ctx, now()))),
+            START_TIMEOUT_MS,
+            timer,
+          )
+            .catch((error: unknown) => {
+              log(
+                `the adapter did not accept the start of the agent (${error instanceof Error ? error.name : "unknown"})`,
+              );
+            })
+            .then(receive);
+        };
+        pi.on("session_start", (_event, ctx) => begin(ctx));
+        cancelWait = timer(START_WAIT_MS, () => begin(undefined));
+      }
     }
 
     // The built-in `ask` tool opens a dialog in the terminal: no person in the chat can answer it,
