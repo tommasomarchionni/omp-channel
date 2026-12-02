@@ -67,13 +67,29 @@ export function cleanReason(raw: string): string | undefined {
  * is left to send.
  */
 export function cleanAnswer(raw: string, maxLength: number): string | undefined {
+  return cleanLongText(raw, maxLength, "answer");
+}
+
+/** The summary of a compaction, cleaned and cut the same way as an answer. */
+export function cleanSummary(raw: string, maxLength: number): string | undefined {
+  return cleanLongText(raw, maxLength, "summary");
+}
+
+function cleanLongText(raw: string, maxLength: number, noun: string): string | undefined {
   const text = hideSecrets(withoutControls(raw, "\n\t")).trim();
   const symbols = [...text];
   if (symbols.length <= maxLength) {
     return text === "" ? undefined : text;
   }
-  const note = `\n\n[Cut here: the answer was longer than ${maxLength} characters.]`;
+  const note = `\n\n[Cut here: the ${noun} was longer than ${maxLength} characters.]`;
   return `${symbols.slice(0, Math.max(0, maxLength - note.length)).join("")}${note}`;
+}
+
+/** One line without control characters, at most `maxLength` characters. Undefined when empty. */
+export function cleanName(raw: string, maxLength: number): string | undefined {
+  const line = withoutControls(raw, "").replace(/\s+/g, " ").trim();
+  const symbols = [...line];
+  return symbols.length === 0 ? undefined : symbols.slice(0, maxLength).join("");
 }
 
 /**

@@ -77,6 +77,16 @@
               "description": "Where pieces of the agent's reasoning are posted. No default: without it none are sent.",
               "type": "string",
               "pattern": "^/"
+            },
+            "context": {
+              "description": "Where reports of how full the agent's context is are posted. No default: without it none are sent.",
+              "type": "string",
+              "pattern": "^/"
+            },
+            "compacted": {
+              "description": "Where the outcomes of compact requests are posted. No default: without it they are only logged.",
+              "type": "string",
+              "pattern": "^/"
             }
           },
           "default": {}
@@ -205,6 +215,11 @@
         },
         "drafts": {
           "description": "Report the answer while the model writes it (secrets hidden), when the adapter takes it. The reply still follows.",
+          "type": "boolean",
+          "default": true
+        },
+        "context": {
+          "description": "Report how full the agent's context is (window, tokens in use, model), when the transport takes it.",
           "type": "boolean",
           "default": true
         }

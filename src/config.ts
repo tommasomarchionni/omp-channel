@@ -56,6 +56,8 @@ export interface ReportsConfig {
   readonly reasoning: boolean;
   /** Send the answer while the model writes it, when the adapter takes it. */
   readonly drafts: boolean;
+  /** Tell the service how full the context of the agent is, when the adapter takes it. */
+  readonly context: boolean;
 }
 
 export interface ContextConfig {
@@ -208,6 +210,10 @@ interface ServicePaths {
   activity?: string;
   /** No default: without it no reasoning is sent over HTTP. */
   reasoning?: string;
+  /** No default: without it no context report is sent over HTTP. */
+  context?: string;
+  /** No default: without it no compaction outcome is sent over HTTP. */
+  compacted?: string;
 }
 
 function loadService(

@@ -19,7 +19,11 @@ export interface LifecycleEvent {
     | "message_end"
     | "tool_execution_start"
     | "tool_execution_end"
-    | "tool_call";
+    | "tool_call"
+    | "turn_end"
+    | "session_compact"
+    | "auto_compaction_start"
+    | "auto_compaction_end";
   willContinue?: boolean;
   awaitingAsyncWork?: boolean;
   messages?: unknown[];
@@ -31,6 +35,7 @@ export interface LifecycleEvent {
   intent?: string;
   result?: unknown;
   isError?: boolean;
+  compactionEntry?: unknown;
 }
 
 export interface SentPrompt {
@@ -148,19 +153,70 @@ export function resultText(result: { content: { type: string }[] }): string {
   return first?.text ?? "";
 }
 
-export function fakeContext(
-  overrides: { idle?: boolean; aborts?: { count: number }; cwd?: string } = {},
-): ExtensionContext {
+/** What a fake context answers for the context of the session and its compaction. */
+export interface FakeContextOverrides {
+  idle?: boolean | (() => boolean);
+  aborts?: { count: number };
+  cwd?: string;
+  /** What `getContextUsage` returns. Absent: the context has no `getContextUsage`. */
+  usage?: () => { tokens: number; contextWindow: number; percent: number } | undefined;
+  /** `ctx.model`. */
+  model?: { provider?: string; id?: string; contextWindow?: number };
+  /** What `hasPendingMessages` returns. Absent: false. */
+  pending?: () => boolean;
+  /** `ctx.compact`. Absent: the context has no `compact`. */
+  compact?: (instructionsOrOptions?: unknown) => Promise<void>;
+}
+
+export function fakeContext(overrides: FakeContextOverrides = {}): ExtensionContext {
   const aborts = overrides.aborts ?? { count: 0 };
+  const idle = overrides.idle;
   const context = {
     hasUI: false,
     cwd: overrides.cwd ?? process.cwd(),
-    isIdle: () => overrides.idle ?? true,
+    isIdle: () => (typeof idle === "function" ? idle() : (idle ?? true)),
     abort: () => {
       aborts.count += 1;
     },
+    hasPendingMessages: () => overrides.pending?.() ?? false,
+    model: overrides.model,
+    ...(overrides.usage === undefined ? {} : { getContextUsage: overrides.usage }),
+    ...(overrides.compact === undefined ? {} : { compact: overrides.compact }),
   };
   return context as unknown as ExtensionContext;
+}
+
+/**
+ * A clock that moves only when the test says so. `timer` is the one the extension takes: it calls
+ * `fn` once `advance` has passed `ms`, unless it was cancelled.
+ */
+export function fakeClock(start = Date.parse("2026-12-01T10:00:00.000Z")) {
+  let now = start;
+  const timers: { at: number; fn: () => void; cancelled: boolean }[] = [];
+  return {
+    now: () => new Date(now),
+    timer: (ms: number, fn: () => void) => {
+      const entry = { at: now + ms, fn, cancelled: false };
+      timers.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    },
+    /** Moves the clock and runs the timers that are due, oldest first. */
+    advance(ms: number) {
+      now += ms;
+      const due = timers
+        .filter((entry) => !entry.cancelled && entry.at <= now)
+        .sort((a, b) => a.at - b.at);
+      for (const entry of due) {
+        entry.cancelled = true;
+        entry.fn();
+      }
+    },
+    /** Timers that are set and not run or cancelled. */
+    pending: () => timers.filter((entry) => !entry.cancelled).length,
+    iso: (offsetMs = 0) => new Date(now + offsetMs).toISOString(),
+  };
 }
 
 export const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));

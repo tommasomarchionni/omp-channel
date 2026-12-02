@@ -4,6 +4,8 @@ import {
   type InboundEvent,
   type Limits,
   type OutboundActivity,
+  type OutboundCompacted,
+  type OutboundContext,
   type OutboundReasoning,
   type OutboundFailure,
   type OutboundReply,
@@ -31,6 +33,8 @@ const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
  * - POST paths.failures when a turn ended in an error and a message got no answer;
  * - POST paths.activity, only when that path is configured, with the tools being used.
  * - POST paths.reasoning, only when that path is configured, with pieces of the reasoning.
+ * - POST paths.context and paths.compacted, only when configured, with how full the context is and
+ *   the outcomes of compact requests.
  * A delivery that is not acknowledged before its lease ends is delivered again by the service.
  */
 export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
@@ -121,6 +125,8 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
 
   const activityPath = service.paths.activity;
   const reasoningPath = service.paths.reasoning;
+  const contextPath = service.paths.context;
+  const compactedPath = service.paths.compacted;
 
   return {
     ...(activityPath === undefined
@@ -136,6 +142,22 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       : {
           async reasoning(reasoning: OutboundReasoning): Promise<void> {
             await request("POST", reasoningPath, reasoning, undefined);
+          },
+        }),
+
+    ...(contextPath === undefined
+      ? {}
+      : {
+          async context(report: OutboundContext): Promise<void> {
+            await request("POST", contextPath, report, undefined);
+          },
+        }),
+
+    ...(compactedPath === undefined
+      ? {}
+      : {
+          async compacted(outcome: OutboundCompacted): Promise<void> {
+            await request("POST", compactedPath, outcome, undefined);
           },
         }),
 

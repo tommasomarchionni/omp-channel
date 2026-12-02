@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/omp-channel/schema/compacted.schema.json",
+  "title": "Compaction outcome (agent to service)",
+  "description": "The outcome of a compact request: done, with the numbers and the summary Oh My Pi gave, or failed, with a code and a reason.",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "tokens": { "type": "integer", "minimum": 0 },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  },
+  "oneOf": [
+    {
+      "title": "done",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "conversationId", "requestId", "outcome", "at"],
+      "properties": {
+        "type": { "const": "compacted" },
+        "conversationId": { "$ref": "#/$defs/id" },
+        "requestId": { "$ref": "#/$defs/id" },
+        "outcome": { "const": "done" },
+        "beforeTokens": { "$ref": "#/$defs/tokens" },
+        "afterTokens": { "$ref": "#/$defs/tokens" },
+        "summary": {
+          "description": "The summary Oh My Pi wrote, secrets hidden, cut at 8000 characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "at": { "$ref": "#/$defs/at" }
+      }
+    },
+    {
+      "title": "failed",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "conversationId", "requestId", "outcome", "code", "at"],
+      "properties": {
+        "type": { "const": "compacted" },
+        "conversationId": { "$ref": "#/$defs/id" },
+        "requestId": { "$ref": "#/$defs/id" },
+        "outcome": { "const": "failed" },
+        "code": {
+          "type": "string",
+          "enum": ["expired", "busy", "not-current", "closed", "error"]
+        },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "at": { "$ref": "#/$defs/at" }
+      }
+    }
+  ]
+}

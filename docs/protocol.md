@@ -13,16 +13,18 @@ implement it. The contract is independent of any product.
 
 The machine-readable schemas are in [`schema/`](https://github.com/tommasomarchionni/omp-channel/tree/main/schema):
 
-| File                         | Describes                                                               |
-| ---------------------------- | ----------------------------------------------------------------------- |
-| `inbound-event.schema.json`  | events the service sends to the agent (`message`, `interrupt`, `close`) |
-| `outbound-reply.schema.json` | a reply the agent posts to the service                                  |
-| `status.schema.json`         | agent state the agent reports to the service                            |
-| `failure.schema.json`        | a turn that ended in an error and left a message unanswered             |
-| `activity.schema.json`       | a tool the agent uses for a message (optional report)                   |
-| `reasoning.schema.json`      | a piece of the agent's reasoning for a message (optional report)        |
-| `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)    |
-| `config.schema.json`         | the omp-channel configuration file                                      |
+| File                         | Describes                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| `inbound-event.schema.json`  | events the service sends to the agent (`message`, `interrupt`, `close`, `compact`) |
+| `outbound-reply.schema.json` | a reply the agent posts to the service                                             |
+| `status.schema.json`         | agent state the agent reports to the service                                       |
+| `failure.schema.json`        | a turn that ended in an error and left a message unanswered                        |
+| `activity.schema.json`       | a tool the agent uses for a message (optional report)                              |
+| `reasoning.schema.json`      | a piece of the agent's reasoning for a message (optional report)                   |
+| `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)               |
+| `context.schema.json`        | how full the agent's context is (optional report)                                  |
+| `compacted.schema.json`      | the outcome of a `compact` request                                                 |
+| `config.schema.json`         | the omp-channel configuration file                                                 |
 
 The TypeScript module `src/protocol.ts` implements the same rules. Both must change together.
 
@@ -148,6 +150,56 @@ An inbound `message` that arrives while a turn runs is delivered with `delivery.
 The check in `test/omp-e2e/run.mjs` tests this rule (scenario 2). It is `not-exercised` when the
 model finishes before the second push.
 
+### 3.6 `compact`
+
+```json
+{
+  "type": "compact",
+  "conversationId": "c1",
+  "requestId": "k-20261201-1",
+  "expiresAt": "2026-12-01T10:01:00Z",
+  "instructions": "Keep the decisions and the open questions."
+}
+```
+
+Asks the agent to compact its context: Oh My Pi replaces the older part of the session with a
+summary it writes, so the session takes fewer tokens of the window (section 13).
+
+| Field            | Required | Type and limits                                                              | Meaning                                                        |
+| ---------------- | -------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `type`           | yes      | `"compact"`                                                                  |                                                                |
+| `conversationId` | yes      | identifier                                                                   | Must be the open conversation (section 5).                     |
+| `requestId`      | yes      | identifier                                                                   | Unique id of the request. The outcome carries it.              |
+| `expiresAt`      | yes      | ISO 8601 timestamp                                                           | A request that has not started by then is answered as expired. |
+| `instructions`   | no       | string, 1 to 2000 characters, no control characters except tab and line feed | What the summary should keep. Passed to Oh My Pi as they are.  |
+
+Effects, as implemented:
+
+- **Once.** A request runs at most once and is answered once, by its `requestId`. A second delivery of
+  the same `requestId` (a redelivery, or the same request sent again) is acknowledged and changes
+  nothing: no second run and no second outcome. A new attempt needs a new `requestId`. The agent
+  remembers the last 1000 request ids, in memory only.
+- **Never inside a run.** A request that arrives while a run is in progress, or while Oh My Pi holds
+  messages that will start one, waits until the run ends (after the replies and reports of that run,
+  section 9), then starts. Messages that arrive during the compaction are handed to Oh My Pi as
+  usual; Oh My Pi holds them and starts their turn when the compaction ends (observed with Oh My Pi
+  19.4.1, docs/omp-verification.md). A compaction is not a turn: an `interrupt` that arrives during
+  it aborts nothing, like an interrupt for an idle agent (section 3.2).
+- **Refused at once**, with an outcome `failed` (section 14): when `expiresAt` has passed (`expired`);
+  when `conversationId` is not the open conversation, or no conversation is open (`not-current`);
+  while another compaction runs or waits, including one Oh My Pi started on its own (`busy`).
+- **Refused later**: a waiting request whose `expiresAt` passes is answered `expired`; one whose
+  conversation is closed before it starts is answered `not-current`; a new, resumed or forked
+  session, or the end of Oh My Pi, answers it `closed`.
+- **The compaction** is Oh My Pi's own (`ctx.compact`, the same as its `/compact` command), with the
+  configured method and model of Oh My Pi. It can take as long as the model needs to write the
+  summary. Oh My Pi can refuse it, for example when there is nothing to compact; the outcome is then
+  `failed` with code `error` and its reason.
+- **Acknowledgement.** Every valid `compact` event is acknowledged once it is taken, whatever its
+  outcome; the outcome follows separately. An invalid one is discarded like any invalid event
+  (section 4.1) and gets no outcome.
+- A service that never sends `compact` sees no change.
+
 ## 4. HTTP transport
 
 Paths are relative to `service.url` and configurable in `service.paths`. Defaults:
@@ -161,6 +213,8 @@ Paths are relative to `service.url` and configurable in `service.paths`. Default
 | Failure     | `POST /failures`        | failed turn (section 9)     |
 | Activity    | no default path         | activity (section 10)       |
 | Reasoning   | no default path         | reasoning (section 11)      |
+| Context     | no default path         | context use (section 13)    |
+| Compacted   | no default path         | compaction (section 14)     |
 
 Drafts (section 12) are not sent over HTTP: only a custom adapter takes them.
 
@@ -256,6 +310,9 @@ interface ChannelAdapter {
   activity?(activity: OutboundActivity): Promise<void>; // a tool in use, with its order (10, 11.1)
   reasoning?(reasoning: OutboundReasoning): Promise<void>; // a piece, its block and order (11, 11.1)
   draft?(report: DraftReport): Promise<void>; // a piece of the answer being written (section 12)
+  context?(report: OutboundContext): Promise<void>; // how full the context is (section 13)
+  compacted?(outcome: OutboundCompacted): Promise<void>; // outcome of a compact request (14)
+  start?(info: AgentStart): Promise<void>; // window and model at start, before receive (below)
   interrupt?(conversationId: string): Promise<void>; // after an interrupt is applied
   close?(conversationId: string): Promise<void>; // after a close is applied
   describe?(): Promise<string> | string; // plain-text state for the /channel-status command
@@ -270,6 +327,24 @@ the reply was not accepted. Errors must not contain secrets. `reply` may return
 `{ questionRefused: "<reason>" }` when it accepted the reply but did not show its question
 (section 7.1); the reason is cleaned and shown to the model. For a reply with images it returns
 `images` (section 7.2): without it, the model is told that none was shown.
+
+`start` is optional. When the adapter has it, omp-channel calls it once, when the Oh My Pi session
+starts, with what Oh My Pi says about the model, and calls `receive` only after it, so the adapter can
+declare the window and the model when it registers with its service:
+
+```ts
+interface AgentStart {
+  contextTokens?: number; // the context window of the model, in tokens, when Oh My Pi gives it
+  model?: string; // "provider/id" of the model, one line, at most 200 characters
+  at: string; // ISO timestamp
+}
+```
+
+`receive` waits at most 5 seconds for `start` to settle; a `start` that throws or takes longer is
+logged and `receive` follows anyway. When the session has not started 10 seconds after the extension
+loaded, `start` is called without numbers. It is not called again for a later session or model: the
+context reports (section 13) carry the window and the model whenever they change. An adapter without
+`start` is called as before: `receive` at once.
 
 `describe` is optional. The `/channel-status` command shows the transport in use and the text the
 adapter returns. That text is for the person who runs the agent: it must not contain keys or
@@ -370,7 +445,7 @@ field. Only the first bytes decide the type: the file is not decoded, edited or 
 service must treat the content as untrusted, metadata included.
 
 **What the agent refuses.** The first four entries of the list can be sent; each one beyond them is
-refused. A file is also refused when it is outside the allowed folders (section 13), is not a regular
+refused. A file is also refused when it is outside the allowed folders (section 15), is not a regular
 file, has more than one hard link, is larger than 5 MiB or is not PNG, JPEG or WebP, and when its
 entry or `alt` is not valid. A refused image never holds back the text: the reply is sent with the
 images that passed, or with none, and the model is told each refused image and why.
@@ -716,7 +791,110 @@ wait for them, and a draft that is slow, refused or throwing is logged once and 
 session. An adapter without `draft` works as before. Delivery is best effort: a draft can end
 without its final report when the reply goes first.
 
-## 13. Security rules
+## 13. Context use (optional)
+
+omp-channel can tell the service how full the context of the agent is: the window of the model, the
+tokens the session takes of it, and the model. A service can show it and offer a compaction (section
+3.6) before the window is full. A service must not require these reports.
+
+```json
+{
+  "type": "context",
+  "conversationId": "c1",
+  "contextTokens": 200000,
+  "usedTokens": 48211,
+  "estimate": true,
+  "model": "example-provider/example-model",
+  "at": "2026-12-01T10:00:00.000Z"
+}
+```
+
+| Field            | Meaning                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| `conversationId` | The open conversation. Absent when none is open (for example the report at the start of the session).           |
+| `contextTokens`  | The context window of the model, in tokens (an integer of 1 or more).                                           |
+| `usedTokens`     | The tokens the session takes of the window (an integer of 0 or more). It can be larger than the window.         |
+| `estimate`       | `true` when `usedTokens` is an estimate of Oh My Pi rather than a count the model provider reported. See below. |
+| `model`          | `provider/id` of the model, one line of at most 200 characters, when Oh My Pi names it.                         |
+
+**Where the numbers come from.** From Oh My Pi (`getContextUsage()` and the model of the session),
+never made up: when Oh My Pi gives no numbers (no model, a window of 0, no usage), nothing is sent.
+Oh My Pi 19.x describes its value as an estimate: the last usage the model provider reported, plus
+a local count of what came after it, or a local count alone before the first answer and after a
+compaction. Its API does not say which, so `estimate` is always `true` with Oh My Pi 19.x. The
+numbers are the ones Oh My Pi shows in its own status line.
+
+**When they are sent.** At the start of the session, when a run starts and ends, at the end of each
+turn, and after every compaction (section 14, and those Oh My Pi starts on its own). A reading is sent:
+
+- always when it is the first (of the process, or after a session switch), when the window, the
+  model or the open conversation changed, and after a compaction;
+- otherwise only when `usedTokens` changed by more than 2% of the window since the last report, and
+  at most once every 15 seconds. A change that comes sooner is held; 15 seconds after the last report
+  omp-channel reads Oh My Pi again and sends that reading if it still differs by more than 2%.
+
+Only when `reports.context` is not `false` (it is `true` by default) and the transport takes the
+report: over HTTP `service.paths.context` has no default; a custom adapter takes it when it has the
+`context` method. Without one of them Oh My Pi is not even asked for the numbers. MCP push has no way
+back, so nothing is sent.
+
+**Delivery.** Best effort, one at a time, in order. A report that is refused or takes more than 5
+seconds is logged once until one is accepted, and not sent again.
+
+## 14. Compaction outcome
+
+Every valid `compact` request (section 3.6) gets one outcome.
+
+```json
+{
+  "type": "compacted",
+  "conversationId": "c1",
+  "requestId": "k-20261201-1",
+  "outcome": "done",
+  "beforeTokens": 11652,
+  "afterTokens": 8444,
+  "summary": "## Goal\nAnswer the questions about the notes.\n## Progress\nThree answers given.",
+  "at": "2026-12-01T10:00:05.000Z"
+}
+```
+
+```json
+{
+  "type": "compacted",
+  "conversationId": "c1",
+  "requestId": "k-20261201-2",
+  "outcome": "failed",
+  "code": "busy",
+  "reason": "Another compaction is running or waiting",
+  "at": "2026-12-01T10:00:01.000Z"
+}
+```
+
+| Field          | Meaning                                                                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `outcome`      | `done`: Oh My Pi compacted. `failed`: it did not.                                                                                                                            |
+| `code`         | With `failed` only: `expired`, `busy`, `not-current`, `closed` (section 3.6) or `error` (Oh My Pi refused or failed).                                                        |
+| `beforeTokens` | With `done` only, optional: the use just before the compaction, as in section 13; Oh My Pi's own count of the compaction when it gives no usage. Absent when neither exists. |
+| `afterTokens`  | With `done` only, optional: the use just after, the same way.                                                                                                                |
+| `summary`      | With `done` only, optional: the summary Oh My Pi wrote, absent when it wrote none.                                                                                           |
+| `reason`       | With `failed` only: one line, at most 500 characters.                                                                                                                        |
+
+- The `summary` is the text of the compaction entry Oh My Pi records. Known secret shapes and the home
+  folder name are hidden, as for a final answer (section 9); it keeps its lines; longer than 8000
+  characters, it is cut and ends with `[Cut here: the summary was longer than 8000 characters.]`.
+- The `reason` of a refusal by omp-channel is one of these fixed texts: `The request expired before
+  the compaction could start`, `Another compaction is running or waiting`, `The conversation is not
+  the open one`, `The agent moved to another session before it compacted`, `The agent was closed
+  before it compacted`. With code `error` it is the error text of Oh My Pi (for example `Already
+  compacted`), cleaned like the reason of a failed turn (section 9); `failures.includeReason: false`
+  leaves it out.
+- The numbers are those of section 13: estimates, and `afterTokens` can be larger than `beforeTokens`
+  when the two readings are counted differently.
+- A refused outcome is tried again after 1 and 5 seconds (one attempt when Oh My Pi closes). Over
+  HTTP `service.paths.compacted` has no default; a custom adapter takes outcomes with the `compacted`
+  method. Without either the compaction still runs and the outcome is only logged.
+
+## 15. Security rules
 
 - The service key is read from an environment variable named in the configuration
   (`service.keyEnv`), or from a file named by `<keyEnv>_FILE`. It is never written in the
@@ -752,19 +930,28 @@ without its final report when the reply goes first.
 - A draft holds the answer before it is sent, with the same hiding as reasoning. With
   `replies.plainText` it can also hold text the model wrote before a tool call and that never
   becomes a reply. `reports.drafts: false` keeps drafts on the machine (section 12).
+- A context report holds numbers and the model name only (section 13).
+- A compaction summary is written by the model from the whole session, tool results included, so
+  it can hold what the service never saw. Known secret shapes are hidden; it is no guarantee. A
+  service that may send `compact` receives it (section 14). The `instructions` of a request reach the
+  model that writes the summary: they are text of the service, like a message.
 
-## 14. Versioning
+## 16. Versioning
 
 `PROTOCOL_VERSION` is `1`. Version 1 is alpha: fields may still change before the first stable
 release, and each change is recorded in CHANGELOG.md. A future incompatible change will use a
 new version number.
 
 Optional fields can be added to the reports the agent sends within version 1, as `order` and `block`
-were (section 11.1). A service should accept a report with fields it does not know. The schemas in
+were (section 11.1). Optional additions are also made within version 1 when nothing that worked
+before changes: the `compact` event (section 3.6), the `context` report (section 13), the
+`compacted` outcome (section 14) and the adapter methods `context`, `compacted` and `start` (section
+6) were added this way. A service that does not send `compact` and does not configure the new paths
+sees the same traffic as before; an adapter without the new methods is called as before. A service should accept a report with fields it does not know. The schemas in
 `schema/` describe the reports of this version exactly (`additionalProperties: false`): a service
 that validates reports against an older copy refuses the new fields, and must update its copy.
 
-## 15. Not in this contract
+## 17. Not in this contract
 
 - Delivery of messages from the agent to a person without a reply to a message.
 - Attachments and other non-text content, apart from the images of a reply (section 7.2). A message

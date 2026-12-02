@@ -339,3 +339,44 @@ frames of the same run.
 | Order with a real model, in the terminal interface, over HTTP               | not verified                                                                                            |
 
 The remote connections of `omp` itself were not watched in this run (no network guard).
+
+## Context use and compaction (02/12/2026, Oh My Pi 19.4.1, RPC mode)
+
+The `omp` command 19.4.1 in RPC mode, with the same flags and the same kind of fresh home as the
+drafts run above, plus a `--config` overlay that turned automatic compaction off and set
+`compaction.keepRecentTokens: 300`, so a short session had something to compact. One provider: a
+scripted endpoint on `127.0.0.1` that speaks the OpenAI chat completions stream (window 32000
+tokens). It answered each channel message with a short text after about 1.5 seconds, and each
+summary request (no tools) with a fixed summary that holds a `token=` value, after about 2.4
+seconds. No real model was used. An adapter module with `start`, `context`, `compacted`, `status`,
+`reply` and `ack` played the service: three long messages, then `compact` requests and more messages
+at set moments. The events were read from the RPC frames of the same run. The names and shapes of
+`ctx.getContextUsage()`, `ctx.compact()`, `session_compact` (its `compactionEntry`) and
+`auto_compaction_start`/`auto_compaction_end` were read first from the installed types (19.2.1) and
+from the strings of the 19.4.1 binary; all but the last two were then seen in this run.
+
+| Check                                                                        | Result                                                                                                               |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `start` before `receive`, with the window and the model                      | pass: `{ contextTokens: 32000, model: "fake/scripted" }`, then `receive`                                             |
+| Context report at the start of the session                                   | pass: 8382 tokens of 32000 (the system prompt and the tools), `estimate: true`, no conversation                      |
+| Context report when the conversation opens, and after each compaction        | pass; none in between: every other reading came less than 15 seconds after the last report                           |
+| `ctx.compact(instructions)` with the context of the last event, between runs | pass: `manual_compaction_start` and `_end` frames, `session_compact` reached the extension                           |
+| How long a compaction took                                                   | about 4.8 seconds with this endpoint: Oh My Pi made three summary requests for one compaction (a split turn)         |
+| Outcome `done`                                                               | pass: `beforeTokens` 11652, `afterTokens` 8444, the summary with `token=[hidden]`                                    |
+| A second request while the first runs                                        | pass: `failed`, `busy`, at once                                                                                      |
+| A message sent during the compaction                                         | admitted and acknowledged at once; Oh My Pi started its turn only after `manual_compaction_end`, and it was answered |
+| A request sent during a run                                                  | acknowledged at once, started after the reply and `free` of that run (2.6 s later), outcome `done`                   |
+| An expired request, a duplicate `requestId`, another conversation            | pass: `expired`; acknowledged with no second run or outcome; `not-current`                                           |
+| A request right after a compaction                                           | `failed`, `error`, reason `Already compacted` (the refusal of Oh My Pi)                                              |
+| Oh My Pi's own count in `manual_compaction_end`                              | `tokensBefore: 0` and no `tokensAfter` in this run, so the outcome numbers come from `getContextUsage()`             |
+
+With a first variant of the endpoint that reported a small `prompt_tokens` in its usage, the reading
+before the compaction was anchored on that number (5999) while the reading after it was a local
+count (8444): `afterTokens` was larger than `beforeTokens`. The numbers are estimates of Oh My Pi and
+are only as good as what the provider reports.
+
+Not run: a compaction asked during a run without waiting (the source of Oh My Pi 19.2.1 says a
+foreground compaction aborts the turn in flight and resumes it; omp-channel never does that), an
+`interrupt` during a compaction, a real model, the terminal interface, the HTTP transport (unit tests
+only), and a compaction that Oh My Pi starts on its own (`busy` while it runs: unit tests only). The
+remote connections of `omp` itself were not watched in this run (no network guard).

@@ -52,7 +52,11 @@ and the model; omp-channel is the link between them.
    blocks of thinking of a message can be shown in the order they happened (docs/protocol.md,
    section 11.1). An adapter module with a `draft` method gets the answer while the model writes
    it, before the reply (docs/protocol.md, section 12).
-5. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
+5. A service can also learn how full the agent's context is (the window, the tokens in use and the
+   model, docs/protocol.md section 13) and ask the agent to compact it with a `compact` event: Oh My
+   Pi summarizes the older part of the session between two runs, never inside one, and the service
+   receives the outcome with the numbers before and after and the summary (sections 3.6 and 14).
+6. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
    twice when the extension restarts. Details are in [docs/protocol.md](docs/protocol.md).
 
 One conversation is open at a time per agent session. A message for another conversation waits
@@ -223,6 +227,8 @@ the extension and writes the reason (with its path) to stderr.
 | `service.paths.*`          | `/messages`, `/messages/ack`, `/replies`, `/status`, `/failures` | Endpoint paths.                                                                                                       |
 | `service.paths.activity`   | none                                                             | Where activity reports are posted. Without it none are sent over HTTP.                                                |
 | `service.paths.reasoning`  | none                                                             | Where reasoning reports are posted. Without it none are sent over HTTP.                                               |
+| `service.paths.context`    | none                                                             | Where context reports are posted. Without it none are sent over HTTP.                                                 |
+| `service.paths.compacted`  | none                                                             | Where the outcomes of `compact` requests are posted. Without it they are only logged.                                 |
 | `poll.intervalMs`          | `2000`                                                           | Wait between polls when the queue is empty.                                                                           |
 | `poll.maxBackoffMs`        | `30000`                                                          | Longest wait after failed polls.                                                                                      |
 | `poll.batchSize`           | `10`                                                             | Deliveries requested per poll.                                                                                        |
@@ -238,6 +244,7 @@ the extension and writes the reason (with its path) to stderr.
 | `reports.activity`         | `true`                                                           | Report the tools used for a message, when the transport takes it (docs/protocol.md 10).                               |
 | `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11).                    |
 | `reports.drafts`           | `true`                                                           | Give the answer to the adapter while the model writes it, when the adapter has `draft` (docs/protocol.md 12).         |
+| `reports.context`          | `true`                                                           | Report how full the context is (window, tokens in use, model), when the transport takes it (docs/protocol.md 13).     |
 | `context.include`          | `[]`                                                             | Keys of the message `context` shown to the model, inside the envelope. Other keys are dropped (docs/protocol.md 3.1). |
 | `adapterModule`            | none                                                             | Path to a module that exports a `ChannelAdapter`. Replaces the HTTP transport.                                        |
 
@@ -267,7 +274,7 @@ Environment variables:
   working folder that is the home folder, one above it or a file system root does not count. Only
   PNG, JPEG and WebP content up to 5 MiB is sent. This does not confine an agent that can copy files
   with other tools; `replies.images: false` turns images off. See
-  [docs/protocol.md](docs/protocol.md), section 13.
+  [docs/protocol.md](docs/protocol.md), section 15.
 - **Questions go to the chat.** The built-in `ask` tool opens a dialog in the terminal that no one in
   the chat can answer, so it is blocked; the model asks through `reply` instead, with a `question`
   (one line, up to 6 options and/or a free answer, docs/protocol.md section 7.1). The answer comes
@@ -284,6 +291,9 @@ Environment variables:
   hiding as reasoning. With `replies.plainText` it can also hold text written before a tool call that
   never becomes the reply. Only an adapter module with a `draft` method gets drafts. See
   [docs/protocol.md](docs/protocol.md), section 12, or set `reports.drafts: false`.
+- **A compaction summary covers the whole session.** The outcome of a `compact` request carries the
+  summary Oh My Pi wrote, tool results included, with known secret shapes hidden. Only a service
+  that sends `compact` and takes the outcome receives it (docs/protocol.md, section 14).
 - **Error text is cleaned.** When a turn fails, the error from the model provider is sent with
   known secret shapes and the home folder name hidden. `failures.includeReason: false` keeps it on
   the machine.
@@ -319,6 +329,11 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
   an adapter module that records them: from a streamed `reply` call and, with `replies.plainText`,
   from plain text with a tool call in between. Not yet with a real model or in the terminal
   interface (docs/omp-verification.md).
+- **Context reports and compaction** were checked with Oh My Pi 19.4.1 in RPC mode, a scripted model
+  endpoint on loopback and an adapter module: the start hook, the reports, a compaction asked between
+  two runs and one asked during a run, the refusals, and a message sent during a compaction, which
+  Oh My Pi held until the compaction ended. Not yet with a real model or in the terminal interface
+  (docs/omp-verification.md).
 - **Not verified yet:** the status report (`working`/`free`) to a service, the effect of each
   `attribution` value, and images with a reply in a live session (automated tests only). See
   [docs/omp-verification.md](docs/omp-verification.md).
