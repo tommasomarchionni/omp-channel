@@ -5,6 +5,8 @@ import type {
   ExtensionFactory,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { ActivityReports } from "./activity.js";
+import { ATTACHMENT_DESCRIPTION, AttachmentReader } from "./attachment-tool.js";
+import { AttachmentStore } from "./attachments.js";
 import {
   COMPACT_CLOSED_REASON,
   COMPACT_SWITCHED_REASON,
@@ -37,6 +39,7 @@ import {
 } from "./dispatcher.js";
 import { type LoadedImages, loadReplyImages, NO_IMAGES } from "./images.js";
 import {
+  ATTACHMENT_TOOL_NAME,
   IMAGE_MAX_ALT_LENGTH,
   IMAGE_MAX_BYTES,
   QUESTION_MAX_OPTION_LENGTH,
@@ -70,6 +73,8 @@ export interface ChannelExtensionOptions {
   readonly now?: () => Date;
   /** Sets a timer and returns its cancel function (tests replace it). */
   readonly timer?: SetTimer;
+  /** Where attachments are written (tests give their own folder). */
+  readonly attachments?: AttachmentStore;
 }
 
 /**
@@ -83,6 +88,8 @@ export interface ChannelExtensionOptions {
  * - text and tool call events, when the adapter takes drafts: the answer while it is written;
  * - turn, run and compaction events, when the adapter takes context reports: how full it is;
  * - `compact` requests of the service, run between two runs, and their outcomes;
+ * - the `attachment` tool, when the adapter can fetch attachments: the model reads a file a message
+ *   carries, written to a private folder that is removed with the conversation and the session;
  * - the adapter receive loop, when an adapter is given, after its `start` hook when it has one.
  */
 export function createChannelExtension(options: ChannelExtensionOptions): ExtensionFactory {
@@ -95,6 +102,11 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     const wait =
       options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     let context: ExtensionContext | undefined;
+    // Attachments are offered only when the transport can fetch them.
+    const readable = config.attachments.enabled && adapter?.attachment !== undefined;
+    const store = readable ? (options.attachments ?? new AttachmentStore()) : undefined;
+    // What earlier processes left behind is removed at the start.
+    void store?.sweep();
 
     const session: SessionPort = {
       send: (content, sendOptions) => pi.sendUserMessage(content, sendOptions),
@@ -145,6 +157,8 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         return waits.length === 0 ? undefined : Promise.all(waits).then(() => undefined);
       },
       compact: (event) => compacts.submit(event),
+      attachments: readable,
+      closed: () => void store?.clear(),
       ...(options.wait === undefined ? {} : { wait: options.wait }),
       ...(options.now === undefined ? {} : { now: options.now }),
     });
@@ -276,6 +290,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       await Promise.all([
         dispatcher.abandon(SWITCHED_REASON),
         compacts.abandon(COMPACT_SWITCHED_REASON),
+        store?.clear(),
       ]);
     });
 
@@ -286,6 +301,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         await Promise.all([
           dispatcher.hasOpenMessages ? dispatcher.abandon(CLOSED_REASON) : undefined,
           compacts.abandon(COMPACT_CLOSED_REASON, [0]),
+          store?.clear(),
         ]);
         controller.abort();
       });
@@ -309,7 +325,9 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
           begun = true;
           cancelWait();
           withTimeout(
-            Promise.resolve().then(() => start.call(adapter, agentStart(ctx, now()))),
+            Promise.resolve().then(() =>
+              start.call(adapter, agentStart(ctx, now(), readable ? ["attachments"] : [])),
+            ),
             START_TIMEOUT_MS,
             timer,
           )
@@ -395,6 +413,38 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         return textResult(replyResultText(result, loaded));
       },
     });
+
+    if (store !== undefined && adapter !== undefined) {
+      const reader = new AttachmentReader({
+        adapter,
+        store,
+        find: (messageId, attachmentId) => dispatcher.findAttachment(messageId, attachmentId),
+      });
+      pi.registerTool({
+        name: ATTACHMENT_TOOL_NAME,
+        label: "Read an attachment",
+        loadMode: "essential",
+        description: ATTACHMENT_DESCRIPTION,
+        parameters: jsonSchemaParameters({
+          type: "object",
+          properties: {
+            messageId: { type: "string", minLength: 1, maxLength: 128 },
+            attachmentId: { type: "string", minLength: 1, maxLength: 128 },
+          },
+          required: ["messageId", "attachmentId"],
+          additionalProperties: false,
+        }),
+        async execute(_toolCallId, params, signal): Promise<AgentToolResult> {
+          const read = await reader.read(params, signal);
+          return {
+            content: [
+              { type: "text", text: read.text },
+              ...(read.image === undefined ? [] : [{ type: "image" as const, ...read.image }]),
+            ],
+          };
+        },
+      });
+    }
 
     pi.registerCommand(STATUS_COMMAND_NAME, {
       description: "Show how the channel is connected and what its adapter reports",

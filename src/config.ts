@@ -60,6 +60,11 @@ export interface ReportsConfig {
   readonly context: boolean;
 }
 
+export interface AttachmentsConfig {
+  /** Let the model read attachments with the attachment tool, when the transport can fetch them. */
+  readonly enabled: boolean;
+}
+
 export interface ContextConfig {
   /** Keys of the message context shown to the model. Empty: none is shown. */
   readonly include: readonly string[];
@@ -76,6 +81,7 @@ export interface ChannelConfig {
   readonly replies: RepliesConfig;
   readonly reports: ReportsConfig;
   readonly context: ContextConfig;
+  readonly attachments: AttachmentsConfig;
 }
 
 export interface ConfigSources {
@@ -137,6 +143,7 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
     replies: RepliesConfig;
     reports: ReportsConfig;
     context: ContextConfig;
+    attachments: AttachmentsConfig;
   };
 
   if (parsed.replies.plainText && !parsed.replies.fromFinalText) {
@@ -157,6 +164,7 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
     replies: parsed.replies,
     reports: parsed.reports,
     context: parsed.context,
+    attachments: parsed.attachments,
   };
 }
 
@@ -200,7 +208,7 @@ function article(type: string): string {
   return type === "integer" || type === "object" ? `an ${type}` : `a ${type}`;
 }
 
-interface ServicePaths {
+export interface ServicePaths {
   messages: string;
   ack: string;
   replies: string;
@@ -214,6 +222,8 @@ interface ServicePaths {
   context?: string;
   /** No default: without it no compaction outcome is sent over HTTP. */
   compacted?: string;
+  /** No default: without it attachments cannot be read over HTTP. Holds `{attachmentId}`. */
+  attachment?: string;
 }
 
 function loadService(
