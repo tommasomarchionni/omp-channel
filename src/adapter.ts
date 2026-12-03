@@ -32,6 +32,20 @@ export interface ReplyReceipt {
 }
 
 /**
+ * A request for the content of an attachment (docs/protocol.md, section 3.7). The ids are those of
+ * a message admitted in this session, of the open conversation, and of one of its attachments.
+ */
+export interface AttachmentRequest {
+  readonly conversationId: string;
+  readonly messageId: string;
+  readonly attachmentId: string;
+  /** The size the message declared: more bytes than this are refused, so stop reading after it. */
+  readonly maxBytes: number;
+  /** Aborts when the tool call is cancelled or the request takes too long. */
+  readonly signal: AbortSignal;
+}
+
+/**
  * Contract a service implements to connect to omp-channel from code (see docs/protocol.md).
  * Only `receive` and `reply` are required. The others are optional hooks.
  */
@@ -94,6 +108,12 @@ export interface ChannelAdapter {
    * most 10 seconds (then this is called without numbers). Optional.
    */
   start?(info: AgentStart): Promise<void>;
+  /**
+   * Returns the content of an attachment of a message, as bytes. Throws when the service does not
+   * give it. omp-channel checks size, type and SHA-256 and writes the file itself: the adapter
+   * never chooses a path. Without it attachments cannot be read, and `start` does not offer them.
+   */
+  attachment?(request: AttachmentRequest): Promise<Uint8Array>;
   /** Tells the service that an interrupt was applied. Optional. */
   interrupt?(conversationId: string): Promise<void>;
   /** Tells the service that a conversation was closed on the agent side. Optional. */

@@ -12,7 +12,9 @@ import {
   formatForSession,
   type InboundEvent,
   type ImageRefusal,
+  type MessageAttachment,
   type MessageEvent,
+  type ParseResult,
   parseImagesReceipt,
   type ReplyImage,
   type ReplyQuestion,
@@ -61,6 +63,10 @@ export interface DispatcherOptions {
    * compaction. Without it a `compact` event is acknowledged and ignored.
    */
   readonly compact?: (event: CompactEvent) => "admitted" | "duplicate";
+  /** True: the model can read attachments with the attachment tool, and is told so. */
+  readonly attachments?: boolean;
+  /** Called after the open conversation was closed by the service. */
+  readonly closed?: (conversationId: string) => void;
 }
 
 /**
@@ -111,7 +117,9 @@ export class Dispatcher {
   #pending = 0;
   #active: string | undefined;
   readonly #remembered = new RecentSet(MAX_REMEMBERED);
-  readonly #conversationOf = new RecentMap(MAX_REMEMBERED);
+  readonly #conversationOf = new RecentMap<string>(MAX_REMEMBERED);
+  /** The attachments of admitted messages that have some. */
+  readonly #attachmentsOf = new RecentMap<readonly MessageAttachment[]>(MAX_REMEMBERED);
   readonly #answered = new RecentSet(MAX_REMEMBERED);
   readonly #reportedFailed = new RecentSet(MAX_REMEMBERED);
   /** Messages whose end is being sent now, so a second end of a run does not send it twice. */
@@ -182,6 +190,28 @@ export class Dispatcher {
     adapter.status(buildStatus(conversation, status, this.#now())).catch((error: unknown) => {
       this.#options.log(`status was not reported (${errorName(error)})`);
     });
+  }
+
+  /**
+   * An attachment the model may read: one listed by a message admitted in this session, while that
+   * message's conversation is the open one.
+   */
+  findAttachment(
+    messageId: string,
+    attachmentId: string,
+  ): ParseResult<{ conversationId: string; attachment: MessageAttachment }> {
+    const conversationId = this.#conversationOf.get(messageId);
+    if (conversationId === undefined) {
+      return { ok: false, reason: "unknown messageId" };
+    }
+    if (conversationId !== this.#active) {
+      return { ok: false, reason: "the conversation of that message is closed" };
+    }
+    const attachment = this.#attachmentsOf.get(messageId)?.find((item) => item.id === attachmentId);
+    if (attachment === undefined) {
+      return { ok: false, reason: "that message has no attachment with this id" };
+    }
+    return { ok: true, value: { conversationId, attachment } };
   }
 
   /** True when a reply to this message can be handed to an adapter. */
@@ -419,6 +449,7 @@ export class Dispatcher {
     if (key !== undefined) {
       this.#remembered.add(key);
     }
+    this.#options.closed?.(event.conversationId);
     await this.#notify(() => this.#options.adapter?.close?.(event.conversationId), "close");
     return "admitted";
   }
@@ -440,6 +471,7 @@ export class Dispatcher {
         formatForSession(event, config.context.include, {
           plainText: config.replies.plainText,
           images: config.replies.images,
+          attachments: this.#options.attachments === true,
         }),
         options,
       );
@@ -450,6 +482,9 @@ export class Dispatcher {
     this.#active = event.conversationId;
     this.#remembered.add(key);
     this.#conversationOf.set(event.messageId, event.conversationId);
+    if (event.attachments !== undefined) {
+      this.#attachmentsOf.set(event.messageId, event.attachments);
+    }
     this.#waiting.add(event.messageId);
     return "admitted";
   }
@@ -536,19 +571,19 @@ class RecentSet {
   }
 }
 
-class RecentMap {
-  readonly #values = new Map<string, string>();
+class RecentMap<V> {
+  readonly #values = new Map<string, V>();
   readonly #capacity: number;
 
   constructor(capacity: number) {
     this.#capacity = capacity;
   }
 
-  get(key: string): string | undefined {
+  get(key: string): V | undefined {
     return this.#values.get(key);
   }
 
-  set(key: string, value: string): void {
+  set(key: string, value: V): void {
     this.#values.set(key, value);
     if (this.#values.size > this.#capacity) {
       const oldest = this.#values.keys().next();

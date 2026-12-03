@@ -1,4 +1,10 @@
-import { AdapterError, type ChannelAdapter, type Delivery, type ReplyReceipt } from "./adapter.js";
+import {
+  AdapterError,
+  type AttachmentRequest,
+  type ChannelAdapter,
+  type Delivery,
+  type ReplyReceipt,
+} from "./adapter.js";
 import type { PollConfig, ServiceConfig } from "./config.js";
 import {
   type InboundEvent,
@@ -25,6 +31,11 @@ export interface HttpAdapterOptions {
 
 const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
+/** Sent with every poll when attachments can be read: the features this agent accepts. */
+export const ACCEPTS_HEADER = "x-omp-channel-accepts";
+/** An attachment may take longer than a message: at least this long, or the request timeout. */
+export const ATTACHMENT_TIMEOUT_MS = 60_000;
+
 /**
  * Transport over plain HTTP with leases (see docs/protocol.md, "HTTP transport"):
  * - GET paths.messages returns { deliveries: [{ deliveryId, leaseExpiresAt, event }] } in order;
@@ -35,6 +46,8 @@ const DELIVERY_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
  * - POST paths.reasoning, only when that path is configured, with pieces of the reasoning.
  * - POST paths.context and paths.compacted, only when configured, with how full the context is and
  *   the outcomes of compact requests.
+ * - GET paths.attachment, only when configured, for the bytes of an attachment; the polls then say
+ *   that attachments are accepted (ACCEPTS_HEADER).
  * A delivery that is not acknowledged before its lease ends is delivered again by the service.
  */
 export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
@@ -46,12 +59,14 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
     path: string,
     body: unknown,
     signal: AbortSignal | undefined,
+    extra: { accept?: string; headers?: Record<string, string>; timeoutMs?: number } = {},
   ): Promise<Response> => {
     const url = new URL(`${service.url.pathname.replace(/\/+$/, "")}${path}`, service.url.origin);
-    const timeout = AbortSignal.timeout(service.requestTimeoutMs);
+    const timeout = AbortSignal.timeout(extra.timeoutMs ?? service.requestTimeoutMs);
     const headers: Record<string, string> = {
+      ...extra.headers,
       authorization: `Bearer ${service.key}`,
-      accept: "application/json",
+      accept: extra.accept ?? "application/json",
     };
     if (body !== undefined) {
       headers["content-type"] = "application/json";
@@ -86,12 +101,15 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
     await request("POST", service.paths.ack, { deliveryIds: [deliveryId] }, undefined);
   };
 
+  const attachmentPath = service.paths.attachment;
+
   const poll_ = async (signal: AbortSignal): Promise<Delivery[]> => {
     const response = await request(
       "GET",
       `${service.paths.messages}?limit=${poll.batchSize}`,
       undefined,
       signal,
+      attachmentPath === undefined ? {} : { headers: { [ACCEPTS_HEADER]: "attachments" } },
     );
     const body: unknown = await response.json().catch(() => undefined);
     if (
@@ -161,6 +179,32 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
           },
         }),
 
+    ...(attachmentPath === undefined
+      ? {}
+      : {
+          async attachment(attachment: AttachmentRequest): Promise<Uint8Array> {
+            const query = new URLSearchParams({
+              conversationId: attachment.conversationId,
+              messageId: attachment.messageId,
+            });
+            const path = attachmentPath.replace(
+              "{attachmentId}",
+              encodeURIComponent(attachment.attachmentId),
+            );
+            const response = await request(
+              "GET",
+              `${path}?${query}`,
+              undefined,
+              attachment.signal,
+              {
+                accept: "application/octet-stream",
+                timeoutMs: Math.max(service.requestTimeoutMs, ATTACHMENT_TIMEOUT_MS),
+              },
+            );
+            return readBounded(response, attachment.maxBytes);
+          },
+        }),
+
     async *receive(signal: AbortSignal): AsyncGenerator<Delivery> {
       let failures = 0;
       while (!signal.aborted) {
@@ -222,6 +266,37 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       await request("POST", service.paths.failures, failure, undefined);
     },
   };
+}
+
+/**
+ * Reads a body of at most `limit` bytes. A declared length over it is refused before reading, and
+ * the reading stops at the first byte past it: a service cannot make the agent hold more.
+ */
+async function readBounded(response: Response, limit: number): Promise<Uint8Array> {
+  const declared = Number(response.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > limit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new AdapterError("the attachment is larger than its message declared");
+  }
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    return new Uint8Array(0);
+  }
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    length += value.byteLength;
+    if (length > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new AdapterError("the attachment is larger than its message declared");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, length);
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

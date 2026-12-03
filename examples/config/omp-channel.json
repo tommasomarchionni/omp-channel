@@ -3,7 +3,10 @@
   "mcpServer": "omp-channel",
   "service": {
     "url": "https://chat.example.com/api/omp-channel",
-    "keyEnv": "EXAMPLE_CHANNEL_KEY"
+    "keyEnv": "EXAMPLE_CHANNEL_KEY",
+    "paths": {
+      "attachment": "/attachments/{attachmentId}"
+    }
   },
   "delivery": {
     "deliverAs": "followUp"

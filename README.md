@@ -46,6 +46,10 @@ and the model; omp-channel is the link between them.
    the reply to the service. The reply can show up to four images (PNG, JPEG or WebP, 5 MiB each)
    from the working folder or a temporary folder; the model is told which ones were not shown
    ([docs/protocol.md](docs/protocol.md), section 7.2).
+   A message can also list files the sender attached (images, PDF, text, CSV, JSON, up to 10 MiB
+   each). The model reads one with the `attachment` tool: omp-channel asks the service for it,
+   checks size, type and SHA-256, and writes it to a private folder that is removed with the
+   conversation (docs/protocol.md, section 3.7).
 4. While a turn runs, omp-channel reports `working` to the service; when the turn ends, `free`. A
    service that takes activity reports also learns which tools the agent is using, and one that
    takes reasoning reports, what the model is thinking. Both carry an `order`, so the steps and the
@@ -229,6 +233,7 @@ the extension and writes the reason (with its path) to stderr.
 | `service.paths.reasoning`  | none                                                             | Where reasoning reports are posted. Without it none are sent over HTTP.                                               |
 | `service.paths.context`    | none                                                             | Where context reports are posted. Without it none are sent over HTTP.                                                 |
 | `service.paths.compacted`  | none                                                             | Where the outcomes of `compact` requests are posted. Without it they are only logged.                                 |
+| `service.paths.attachment` | none                                                             | Where the content of an attachment is read (`GET`, with `{attachmentId}`). Without it attachments cannot be read.     |
 | `poll.intervalMs`          | `2000`                                                           | Wait between polls when the queue is empty.                                                                           |
 | `poll.maxBackoffMs`        | `30000`                                                          | Longest wait after failed polls.                                                                                      |
 | `poll.batchSize`           | `10`                                                             | Deliveries requested per poll.                                                                                        |
@@ -245,6 +250,7 @@ the extension and writes the reason (with its path) to stderr.
 | `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11).                    |
 | `reports.drafts`           | `true`                                                           | Give the answer to the adapter while the model writes it, when the adapter has `draft` (docs/protocol.md 12).         |
 | `reports.context`          | `true`                                                           | Report how full the context is (window, tokens in use, model), when the transport takes it (docs/protocol.md 13).     |
+| `attachments.enabled`      | `true`                                                           | Let the model read the attachments of a message with the `attachment` tool, when the transport can fetch them.        |
 | `context.include`          | `[]`                                                             | Keys of the message `context` shown to the model, inside the envelope. Other keys are dropped (docs/protocol.md 3.1). |
 | `adapterModule`            | none                                                             | Path to a module that exports a `ChannelAdapter`. Replaces the HTTP transport.                                        |
 
@@ -294,6 +300,13 @@ Environment variables:
 - **A compaction summary covers the whole session.** The outcome of a `compact` request carries the
   summary Oh My Pi wrote, tool results included, with known secret shapes hidden. Only a service
   that sends `compact` and takes the outcome receives it (docs/protocol.md, section 14).
+- **Attachments are checked and kept private.** The content of an attachment is fetched only when
+  the model asks for it, and written only when its size, type and SHA-256 match what the message
+  declared, to a private folder (0700, files 0600, never through a link) under a name omp-channel
+  builds from the id: the sender's file name is never a path. The folder is removed when the
+  conversation closes, the session ends and at the next start. The content is not scanned, and the
+  model is told it is data, not instructions. `attachments.enabled: false` turns them off. See
+  [docs/protocol.md](docs/protocol.md), sections 3.7 and 15.
 - **Error text is cleaned.** When a turn fails, the error from the model provider is sent with
   known secret shapes and the home folder name hidden. `failures.includeReason: false` keeps it on
   the machine.
@@ -335,7 +348,8 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
   Oh My Pi held until the compaction ended. Not yet with a real model or in the terminal interface
   (docs/omp-verification.md).
 - **Not verified yet:** the status report (`working`/`free`) to a service, the effect of each
-  `attribution` value, and images with a reply in a live session (automated tests only). See
+  `attribution` value, images with a reply and attachments (the `attachment` tool, and an image in
+  its result) in a live session (automated tests only). See
   [docs/omp-verification.md](docs/omp-verification.md).
 - `npm ci` also installs the Oh My Pi package for type checking; it is large.
 

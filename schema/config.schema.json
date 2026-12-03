@@ -87,6 +87,11 @@
               "description": "Where the outcomes of compact requests are posted. No default: without it they are only logged.",
               "type": "string",
               "pattern": "^/"
+            },
+            "attachment": {
+              "description": "Where the content of an attachment is read (GET), with {attachmentId} in place of its id. No default: without it attachments cannot be read over HTTP.",
+              "type": "string",
+              "pattern": "^/[^{}?#]*\\{attachmentId\\}[^{}?#]*$"
             }
           },
           "default": {}
@@ -220,6 +225,19 @@
         },
         "context": {
           "description": "Report how full the agent's context is (window, tokens in use, model), when the transport takes it.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "default": {}
+    },
+    "attachments": {
+      "description": "Files a sender attached to a message (docs/protocol.md, section 3.7).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Let the model read the attachments of a message with the attachment tool, when the transport can fetch them. false: they are only listed.",
           "type": "boolean",
           "default": true
         }

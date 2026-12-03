@@ -6,6 +6,7 @@ import { loadAdapterModule } from "./module-adapter.js";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 
 export {
+  type AttachmentRequest,
   type ChannelAdapter,
   type Delivery,
   type ReplyReceipt,
@@ -14,8 +15,17 @@ export {
 } from "./adapter.js";
 export { type ChannelConfig, ConfigError, loadConfig, parseServiceUrl } from "./config.js";
 export { createChannelExtension, REPLY_TOOL_NAME } from "./extension.js";
+export { AttachmentStore, type AttachmentStoreOptions } from "./attachments.js";
 export { createHttpAdapter } from "./http-adapter.js";
 export {
+  type AcceptedFeature,
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_COUNT,
+  ATTACHMENT_MAX_NAME_LENGTH,
+  ATTACHMENT_MEDIA_TYPES,
+  ATTACHMENT_TOOL_NAME,
+  type AttachmentMediaType,
+  type MessageAttachment,
   DEFAULT_LIMITS,
   MCP_NOTIFICATION_METHOD,
   PROTOCOL_VERSION,

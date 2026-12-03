@@ -1,4 +1,5 @@
 import {
+  type AcceptedFeature,
   type AgentStart,
   buildContext,
   MODEL_MAX_LENGTH,
@@ -71,7 +72,11 @@ export function readContext(ctx: unknown): ContextReading | undefined {
 }
 
 /** The window and the model of the session at its start, as far as Oh My Pi gives them. */
-export function agentStart(ctx: unknown, at: Date): AgentStart {
+export function agentStart(
+  ctx: unknown,
+  at: Date,
+  accepts: readonly AcceptedFeature[] = [],
+): AgentStart {
   const model = isRecord(ctx) && isRecord(ctx.model) ? ctx.model : undefined;
   const window = model?.contextWindow;
   const name = modelName(model);
@@ -80,6 +85,7 @@ export function agentStart(ctx: unknown, at: Date): AgentStart {
       ? { contextTokens: Math.round(window) }
       : {}),
     ...(name === undefined ? {} : { model: name }),
+    ...(accepts.length === 0 ? {} : { accepts }),
     at: at.toISOString(),
   };
 }

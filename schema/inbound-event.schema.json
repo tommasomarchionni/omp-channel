@@ -33,8 +33,9 @@
           "maxLength": 64
         },
         "text": {
+          "description": "The content. Empty only when the message has attachments.",
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 4000
         },
         "sentAt": {
@@ -58,6 +59,67 @@
               "type": "string",
               "maxLength": 200
             }
+          }
+        },
+        "attachments": {
+          "description": "Files attached to the message, described but not carried: the agent asks for the content of one when the model reads it. Ids are distinct.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "mediaType", "bytes"],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "name": {
+                "description": "The name the sender gave the file, to show: never a path. Cleaned and cut at 120 characters by omp-channel.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "mediaType": {
+                "type": "string",
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/webp",
+                  "application/pdf",
+                  "text/plain",
+                  "text/csv",
+                  "application/json"
+                ]
+              },
+              "bytes": {
+                "description": "The exact size of the content.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10485760
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, checked when the content is read.",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "description": "Without attachments the text is not empty.",
+        "type": "object",
+        "properties": {
+          "attachments": false
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
