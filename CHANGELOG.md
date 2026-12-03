@@ -5,6 +5,21 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-03
+
+### Added
+
+- Attachments of a message. A `message` can list `attachments` (1 to 8, closed list of types, at most
+  10 MiB each; the text may be empty when there are attachments). A new `attachment` tool downloads a
+  file through the transport (`service.paths.attachment` over HTTP, or the adapter's `attachment`
+  method), checks its size, SHA-256 and real content type, writes it to a private per-process folder
+  (0700, files 0600, `O_EXCL|O_NOFOLLOW`, name built from the id, never from the person's name) and
+  returns the path (and the image itself, up to 5 MiB). The folder is removed when the conversation
+  closes, the session ends or switches and at exit. `start` receives `accepts: ["attachments"]` and
+  HTTP polls carry `x-omp-channel-accepts: attachments` only when attachments can be read, so a
+  service without them sees the same traffic as before. New settings `attachments.enabled` and
+  `service.paths.attachment` (docs/protocol.md sections 3.7 and 4.4).
+
 ## [0.12.0] - 2026-12-02
 
 ### Added
