@@ -25,6 +25,7 @@ import {
   withTimeout,
 } from "./context.js";
 import { DraftReports } from "./drafts.js";
+import { JobReports, readJobs } from "./jobs.js";
 import { ReasoningReports } from "./reasoning.js";
 import { Timeline } from "./timeline.js";
 import type { ChannelAdapter, Delivery } from "./adapter.js";
@@ -92,6 +93,8 @@ export interface ChannelExtensionOptions {
  * - thinking events, when the adapter takes reasoning reports: what the agent thinks for a message;
  * - text and tool call events, when the adapter takes drafts: the answer while it is written;
  * - turn, run and compaction events, when the adapter takes context reports: how full it is;
+ * - turn, run and tool events, when the adapter takes job reports: the subagents and background
+ *   commands that run;
  * - `compact` requests of the service, run between two runs, and their outcomes;
  * - the `attachment` tool, when the adapter can fetch attachments: the model reads a file a message
  *   carries, written to a private folder that is removed with the conversation and the session;
@@ -232,6 +235,37 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         observe(ctx);
       });
     }
+    // Subagents and background commands. A subagent session loads this extension too: only the
+    // top-level session reports, once, for itself and for everything below it.
+    const reportsJobs = config.reports.jobs && adapter?.jobs !== undefined;
+    if (reportsJobs) {
+      const reports = new JobReports({
+        send: async (report) => adapter?.jobs?.(report),
+        conversation: () => dispatcher.activeConversation,
+        now,
+        timer,
+        log,
+      });
+      let jobsContext: ExtensionContext | undefined;
+      // Read when a held change is due, so it is the list of that moment.
+      const read = () => readJobs(jobsContext);
+      const observe = (ctx: ExtensionContext): void => {
+        if (ctx?.agent?.kind === "sub") {
+          return;
+        }
+        jobsContext = ctx;
+        reports.observe(read);
+      };
+      pi.on("session_start", (_event, ctx) => observe(ctx));
+      pi.on("agent_start", (_event, ctx) => observe(ctx));
+      pi.on("turn_end", (_event, ctx) => observe(ctx));
+      pi.on("agent_end", (_event, ctx) => observe(ctx));
+      pi.on("tool_execution_end", (_event, ctx) => observe(ctx));
+      pi.on("session_switch", (_event, ctx) => {
+        reports.reset();
+        observe(ctx);
+      });
+    }
     pi.on("session_compact", (event) => compacts.compacted(event.compactionEntry));
     pi.on("auto_compaction_start", () => compacts.automatic(true));
     pi.on("auto_compaction_end", () => compacts.automatic(false));
@@ -331,7 +365,13 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
           cancelWait();
           withTimeout(
             Promise.resolve().then(() =>
-              start.call(adapter, agentStart(ctx, now(), readable ? ["attachments"] : [])),
+              start.call(
+                adapter,
+                agentStart(ctx, now(), [
+                  ...(readable ? (["attachments"] as const) : []),
+                  ...(reportsJobs ? (["jobs"] as const) : []),
+                ]),
+              ),
             ),
             START_TIMEOUT_MS,
             timer,

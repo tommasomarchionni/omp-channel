@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/omp-channel/schema/jobs.schema.json",
+  "title": "Jobs report (agent to service)",
+  "description": "The subagents and background commands the agent has running, and those that ended since the last report: name, state and times only, never a command or its output. The list is complete: a running job that is not named is no longer running.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "jobs", "at"],
+  "properties": {
+    "type": { "const": "jobs" },
+    "conversationId": {
+      "description": "The open conversation. Absent when none is open.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "jobs": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["jobId", "kind", "title", "state", "startedAt", "revision"],
+        "properties": {
+          "jobId": {
+            "description": "The agent's own id of the job: opaque, the same on every report about it.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
+          },
+          "parentJobId": {
+            "description": "The job of the subagent that started this job, when that job is in the same report.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
+          },
+          "kind": { "enum": ["agent", "command"] },
+          "title": {
+            "description": "The name of a subagent, or `command` with the intent the model stated. One line, secrets and paths hidden.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$"
+          },
+          "state": { "enum": ["running", "done", "failed", "stopped"] },
+          "startedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "endedAt": {
+            "description": "Present once the job is not running.",
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "revision": {
+            "description": "Grows at every change of the job's state or title; a repeat keeps it.",
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}

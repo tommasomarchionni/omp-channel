@@ -324,6 +324,7 @@ describe("activity reports", () => {
       reasoning: true,
       drafts: true,
       context: true,
+      jobs: true,
     });
     const file = loadConfig({
       env: {},
@@ -335,6 +336,7 @@ describe("activity reports", () => {
       reasoning: true,
       drafts: true,
       context: true,
+      jobs: true,
     });
   });
 });

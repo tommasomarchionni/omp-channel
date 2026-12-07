@@ -14,6 +14,7 @@ import {
   type OutboundUpdate,
   type OutboundCompacted,
   type OutboundContext,
+  type OutboundJobs,
   type OutboundReasoning,
   type OutboundFailure,
   type OutboundReply,
@@ -49,6 +50,7 @@ export const ATTACHMENT_TIMEOUT_MS = 60_000;
  * - POST paths.reasoning, only when that path is configured, with pieces of the reasoning.
  * - POST paths.context and paths.compacted, only when configured, with how full the context is and
  *   the outcomes of compact requests.
+ * - POST paths.jobs, only when configured, with the subagents and background commands that run.
  * - GET paths.attachment, only when configured, for the bytes of an attachment; the polls then say
  *   that attachments are accepted (ACCEPTS_HEADER).
  * A delivery that is not acknowledged before its lease ends is delivered again by the service.
@@ -105,6 +107,10 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   };
 
   const attachmentPath = service.paths.attachment;
+  const accepted = [
+    ...(attachmentPath === undefined ? [] : ["attachments"]),
+    ...(service.paths.jobs === undefined ? [] : ["jobs"]),
+  ];
 
   const poll_ = async (signal: AbortSignal): Promise<Delivery[]> => {
     const response = await request(
@@ -112,7 +118,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       `${service.paths.messages}?limit=${poll.batchSize}`,
       undefined,
       signal,
-      attachmentPath === undefined ? {} : { headers: { [ACCEPTS_HEADER]: "attachments" } },
+      accepted.length === 0 ? {} : { headers: { [ACCEPTS_HEADER]: accepted.join(",") } },
     );
     const body: unknown = await response.json().catch(() => undefined);
     if (
@@ -148,6 +154,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   const reasoningPath = service.paths.reasoning;
   const contextPath = service.paths.context;
   const compactedPath = service.paths.compacted;
+  const jobsPath = service.paths.jobs;
   const updatesPath = service.paths.updates;
 
   return {
@@ -195,6 +202,14 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       : {
           async context(report: OutboundContext): Promise<void> {
             await request("POST", contextPath, report, undefined);
+          },
+        }),
+
+    ...(jobsPath === undefined
+      ? {}
+      : {
+          async jobs(report: OutboundJobs): Promise<void> {
+            await request("POST", jobsPath, report, undefined);
           },
         }),
 

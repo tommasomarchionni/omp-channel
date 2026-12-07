@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { ChannelAdapter, Delivery } from "../src/adapter.js";
 import { AdapterError } from "../src/adapter.js";
 import { loadConfig } from "../src/config.js";
-import { createHttpAdapter } from "../src/http-adapter.js";
+import { ACCEPTS_HEADER, createHttpAdapter } from "../src/http-adapter.js";
 import { DEFAULT_LIMITS } from "../src/protocol.js";
 
 const SECRET = "key-value-must-not-leak";
@@ -293,6 +293,44 @@ describe("HTTP transport", () => {
     const refusing = fakeService(() => new Response(null, { status: 500 }));
     const refused = adapterWith(refusing.fetchFn, [], { compacted: "/agent/compacted" });
     await assert.rejects(refused.compacted?.(outcome) ?? Promise.resolve(), AdapterError);
+  });
+
+  it("posts job reports only to the path that is configured, and says so in the polls", async () => {
+    const report = {
+      type: "jobs",
+      jobs: [
+        {
+          jobId: "j1",
+          kind: "agent",
+          title: "0-Explore",
+          state: "running",
+          startedAt: "2026-12-01T10:00:00.000Z",
+          revision: 1,
+        },
+      ],
+      at: "2026-12-01T10:00:00.000Z",
+    } as const;
+    const plain = adapterWith(fakeService(() => new Response(null, { status: 204 })).fetchFn);
+    assert.equal(plain.jobs, undefined);
+    const service = fakeService(() => new Response(null, { status: 204 }));
+    const adapter = adapterWith(service.fetchFn, [], { jobs: "/agent/jobs" });
+    await adapter.jobs?.(report);
+    assert.deepEqual(
+      service.calls.map((call) => [call.method, call.url, call.body]),
+      [["POST", "https://chat.example.com/api/agent/jobs", report]],
+    );
+    const polling = fakeService(() =>
+      json({
+        deliveries: [
+          { deliveryId: "d1", leaseExpiresAt: "2026-11-26T10:00:30Z", event: validEvent },
+        ],
+      }),
+    );
+    await collect(adapterWith(polling.fetchFn, [], { jobs: "/agent/jobs" }), 1);
+    assert.equal(polling.calls[0]?.headers[ACCEPTS_HEADER], "jobs");
+    const refusing = fakeService(() => new Response(null, { status: 500 }));
+    const refused = adapterWith(refusing.fetchFn, [], { jobs: "/agent/jobs" });
+    await assert.rejects(refused.jobs?.(report) ?? Promise.resolve(), AdapterError);
   });
 
   it("reports HTTP failures by status only, without the key or the body", async () => {
