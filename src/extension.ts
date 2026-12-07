@@ -35,6 +35,7 @@ import {
   Dispatcher,
   SWITCHED_REASON,
   type ReplyResult,
+  type UpdateResult,
   type SessionPort,
 } from "./dispatcher.js";
 import { type LoadedImages, loadReplyImages, NO_IMAGES } from "./images.js";
@@ -47,12 +48,16 @@ import {
   QUESTION_MAX_TEXT_LENGTH,
   parseMcpNotification,
   parseReplyInput,
+  parseUpdateInput,
+  UPDATE_MAX_LENGTH,
   REPLY_MAX_IMAGES,
 } from "./protocol.js";
 import { jsonSchemaParameters } from "./tool-schema.js";
 import { segmentsOf } from "./turn.js";
 
 export const REPLY_TOOL_NAME = "reply";
+export const UPDATE_TOOL_NAME = "update";
+export const UPDATE_DESCRIPTION = `While you work on a message, tell the person in one or two sentences what you have reached, for example "The report is open, now I prepare the mockup". Pass the messageId of the message. It is shown in the chat as a message of its own, in the order of time: it is not the start of your answer, so do not repeat it in the reply. At most ${UPDATE_MAX_LENGTH} characters (cut beyond), one every 30 seconds and 6 for each message: the same text twice in a row, one beyond the limits or one after your reply comes back refused with the reason, so do not send it again, put what matters in your reply. Plain sentence with **bold** and \`inline code\` at most: no links, lists, headings, images or questions (ask with the reply tool). Never put secrets in it.`;
 const REPLY_DESCRIPTION =
   "Send a reply to an external message. Pass the messageId shown with that message. Only messageIds received in this session are accepted. To ask the person something, add question: its text, options for a single choice, allowText for a free answer (options, allowText, or both). Their answer arrives later as a new message; do not wait for it in this call.";
 const IMAGES_DESCRIPTION = ` To show pictures, add images: up to ${REPLY_MAX_IMAGES} PNG, JPEG or WebP files of at most ${IMAGE_MAX_BYTES / (1024 * 1024)} MiB each, from the working folder or a temporary folder. A path in the text shows the person nothing. The result names the images that were not shown; the text is sent anyway.`;
@@ -414,6 +419,32 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       },
     });
 
+    if (adapter?.update !== undefined) {
+      pi.registerTool({
+        name: UPDATE_TOOL_NAME,
+        label: "Send an update",
+        loadMode: "essential",
+        description: UPDATE_DESCRIPTION,
+        parameters: jsonSchemaParameters({
+          type: "object",
+          properties: {
+            messageId: { type: "string", minLength: 1, maxLength: 128 },
+            text: { type: "string", minLength: 1 },
+          },
+          required: ["messageId", "text"],
+          additionalProperties: false,
+        }),
+        async execute(_toolCallId, params): Promise<AgentToolResult> {
+          const parsed = parseUpdateInput(params);
+          if (!parsed.ok) {
+            return textResult(`Update rejected: ${parsed.reason}.`);
+          }
+          const result = await dispatcher.update(parsed.value.messageId, parsed.value.text);
+          return textResult(updateResultText(result));
+        },
+      });
+    }
+
     if (store !== undefined && adapter !== undefined) {
       const reader = new AttachmentReader({
         adapter,
@@ -551,6 +582,31 @@ function replyResultText(result: ReplyResult, loaded: LoadedImages): string {
   }
   const rest = others.map((note) => ` ${note.charAt(0).toUpperCase()}${note.slice(1)}`);
   return `Reply sent, but ${first}${rest.join("")}`;
+}
+
+/** The refusals a service names with a code, in words for the model. */
+const UPDATE_REFUSALS: Readonly<Record<string, string>> = {
+  agent_update_too_soon: "one came less than 30 seconds ago",
+  agent_update_too_many: "this message already has 6 updates",
+  agent_update_duplicate: "it is the same text as the last update",
+  agent_update_closed: "the answer to this message is already final",
+};
+
+/** What the update tool answers. A service without updates is told in words, not as an error. */
+function updateResultText(result: UpdateResult): string {
+  if (!result.ok) {
+    return result.reason === "unknown messageId"
+      ? "Update not sent: unknown messageId."
+      : `Update not shown: ${result.reason}. Do not send it again; put what matters in your reply.`;
+  }
+  if (result.unsupported === true) {
+    return "This service does not take updates yet: nothing was shown. Put what matters in your reply.";
+  }
+  if (result.refused !== undefined) {
+    const words = UPDATE_REFUSALS[result.refused] ?? result.refused;
+    return `Update not shown: ${words}. Do not send it again; put what matters in your reply.`;
+  }
+  return "Update shown.";
 }
 
 /** What the reply tool says when the model answers with plain text (`replies.plainText`). */

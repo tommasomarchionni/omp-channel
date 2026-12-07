@@ -222,6 +222,8 @@ export interface ServicePaths {
   context?: string;
   /** No default: without it no compaction outcome is sent over HTTP. */
   compacted?: string;
+  /** No default: without it the update tool is not offered over HTTP. */
+  updates?: string;
   /** No default: without it attachments cannot be read over HTTP. Holds `{attachmentId}`. */
   attachment?: string;
 }
