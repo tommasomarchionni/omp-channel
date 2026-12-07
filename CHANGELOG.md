@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- Short updates while the agent works. A new `update` tool sends one or two sentences to the person
+  (at most 280 characters, as a message of its own kind and not the start of the answer). The service
+  decides on the limits (6 for a message, one every 30 seconds, no repeat, none after the reply) and
+  a refusal reaches the model with its reason in words; a service without updates is told in words,
+  not as an error. New adapter method `update`, setting `service.paths.updates` and schema
+  `update.schema.json` (docs/protocol.md section 7.3). Needs the `channel_update` tool of the service.
+
 ## [0.13.0] - 2026-12-03
 
 ### Added

@@ -73,6 +73,11 @@
               "type": "string",
               "pattern": "^/"
             },
+            "updates": {
+              "description": "Where the short updates the agent sends while it works are posted. No default: without it the update tool is not offered.",
+              "type": "string",
+              "pattern": "^/"
+            },
             "reasoning": {
               "description": "Where pieces of the agent's reasoning are posted. No default: without it none are sent.",
               "type": "string",

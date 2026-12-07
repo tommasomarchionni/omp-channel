@@ -19,6 +19,7 @@ The machine-readable schemas are in [`schema/`](https://github.com/tommasomarchi
 | `outbound-reply.schema.json` | a reply the agent posts to the service                                                                               |
 | `status.schema.json`         | agent state the agent reports to the service                                                                         |
 | `failure.schema.json`        | a turn that ended in an error and left a message unanswered                                                          |
+| `update.schema.json`         | a short update for the person while the agent works (optional, adapters and HTTP)                                    |
 | `activity.schema.json`       | a tool the agent uses for a message (optional report)                                                                |
 | `reasoning.schema.json`      | a piece of the agent's reasoning for a message (optional report)                                                     |
 | `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)                                                 |
@@ -304,6 +305,7 @@ Paths are relative to `service.url` and configurable in `service.paths`. Default
 | Reply       | `POST /replies`         | outbound reply (section 7)  |
 | Status      | `POST /status`          | agent status (section 8)    |
 | Failure     | `POST /failures`        | failed turn (section 9)     |
+| Update      | no default path         | update (section 7.3)        |
 | Activity    | no default path         | activity (section 10)       |
 | Reasoning   | no default path         | reasoning (section 11)      |
 | Context     | no default path         | context use (section 13)    |
@@ -425,6 +427,7 @@ interface ChannelAdapter {
   ack?(deliveryId: string): Promise<void>; // after admission
   status?(status: OutboundStatus): Promise<void>; // best effort
   failure?(failure: OutboundFailure): Promise<void>; // a message got no answer (section 9)
+  update?(update: OutboundUpdate): Promise<void | UpdateReceipt>; // a short update (section 7.3)
   activity?(activity: OutboundActivity): Promise<void>; // a tool in use, with its order (10, 11.1)
   reasoning?(reasoning: OutboundReasoning): Promise<void>; // a piece, its block and order (11, 11.1)
   draft?(report: DraftReport): Promise<void>; // a piece of the answer being written (section 12)
@@ -617,6 +620,45 @@ a module adapter returns the same object:
 
 Images go only with the `reply` tool: the final text sent as a reply (section 9) never carries any.
 `replies.images: false` turns them off: no file is read, and the model is told so if it passes some.
+
+### 7.3 An update while the agent works
+
+While the agent works on a message it can tell the person what it has reached ("The report is
+open, now I prepare the mockup"). It is a message of its own kind, shown in the order of time and
+not the start of the answer, so the agent is told not to repeat it in the reply. The `update` tool
+is offered to the model only when the transport takes updates: over HTTP when `service.paths.updates`
+is set (no default), for an adapter module when it has the `update` method.
+
+```json
+{
+  "type": "update",
+  "conversationId": "c1",
+  "messageId": "u-3b61a0d2",
+  "replyTo": "m1",
+  "text": "The report is open, now I prepare the mockup",
+  "at": "2026-12-07T10:00:00.000Z"
+}
+```
+
+- `replyTo` is the `messageId` of the inbound message the agent is working on; `messageId` is
+  generated for each update.
+- `text` is one line of 1 to 280 characters. The agent turns line breaks into spaces, hides what
+  looks like a secret (section 15) and cuts a longer text, ending it with `…`.
+  The tool asks for a plain sentence with bold and inline code at most: no links, lists, headings,
+  images or questions. The agent does not check that; the service may.
+- **The service decides on the limits.** The tool tells the model the rule: 6 updates for a
+  message, one every 30 seconds, never the same text twice in a row, none after the reply. The
+  agent sends what the model passes (an update for a message that already has its reply is not
+  sent) and the service refuses what is beyond the limits.
+- **A refusal.** A 2xx answer means shown, unless its JSON body has `refused`: the reason, as one
+  of the codes `agent_update_too_soon`, `agent_update_too_many`, `agent_update_duplicate`,
+  `agent_update_closed`, or a plain sentence. An adapter module returns `{ refused }` the same way.
+  The model is told in words ("Update not shown: one came less than 30 seconds ago. Do not send it
+  again; put what matters in your reply.") and the update is not retried.
+- **A service without updates.** HTTP `404` or `501`, or `{ unsupported: true }` from an adapter
+  module, is not a failure: the model is told in words that the service does not take updates yet
+  and to put what matters in its reply. Any other failed request is reported to the model as not shown.
+- Updates are not activity (section 10) and are sent whatever `reports.activity` says.
 
 ## 8. Agent status (agent to service)
 

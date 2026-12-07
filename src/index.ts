@@ -10,6 +10,7 @@ export {
   type ChannelAdapter,
   type Delivery,
   type ReplyReceipt,
+  type UpdateReceipt,
   AdapterError,
   isChannelAdapter,
 } from "./adapter.js";
@@ -55,6 +56,7 @@ export {
   type ImagesReceipt,
   type ReplyImage,
   type OutboundActivity,
+  type OutboundUpdate,
   type OutboundCompacted,
   type OutboundContext,
   type OutboundReasoning,

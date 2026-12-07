@@ -289,6 +289,24 @@ export interface DraftReport {
   readonly at: string;
 }
 
+/** An update for the person has at most this many characters (cut beyond). */
+export const UPDATE_MAX_LENGTH = 280;
+
+/**
+ * A short update the agent sends while it works on a message: a message of its own kind, not the
+ * start of the answer (docs/protocol.md, section 7.3). `text` is one line.
+ */
+export interface OutboundUpdate {
+  readonly type: "update";
+  readonly conversationId: string;
+  /** Unique id of this update, so a retried POST can be recognized. */
+  readonly messageId: string;
+  /** The inbound message the agent is working on. */
+  readonly replyTo: string;
+  readonly text: string;
+  readonly at: string;
+}
+
 export type ActivityState = "running" | "done" | "failed";
 
 /**
@@ -694,6 +712,25 @@ export function parseReplyInput(
   };
 }
 
+/** The arguments of an `update` call: the message and the text, which is cleaned later. */
+export function parseUpdateInput(raw: unknown): ParseResult<{ messageId: string; text: string }> {
+  if (!isRecord(raw)) {
+    return fail("update must be an object");
+  }
+  const unexpected = Object.keys(raw).find((key) => key !== "messageId" && key !== "text");
+  if (unexpected !== undefined) {
+    return fail(`unexpected field ${unexpected}`);
+  }
+  const messageId = parseId(raw.messageId, "messageId");
+  if (!messageId.ok) {
+    return messageId;
+  }
+  if (typeof raw.text !== "string" || raw.text.trim().length === 0) {
+    return fail("text must be a non-empty string");
+  }
+  return { ok: true, value: { messageId: messageId.value, text: raw.text } };
+}
+
 const QUESTION_FIELDS = ["text", "options", "allowText"];
 
 /**
@@ -881,6 +918,22 @@ export function buildFailure(
     messageId: report.messageId,
     replyTo,
     ...(reason === undefined ? {} : { reason }),
+    at: report.at.toISOString(),
+  };
+}
+
+export function buildUpdate(
+  conversationId: string,
+  replyTo: string,
+  text: string,
+  report: { messageId: string; at: Date },
+): OutboundUpdate {
+  return {
+    type: "update",
+    conversationId,
+    messageId: report.messageId,
+    replyTo,
+    text,
     at: report.at.toISOString(),
   };
 }
