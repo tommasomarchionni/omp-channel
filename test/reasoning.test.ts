@@ -370,6 +370,7 @@ describe("reasoning in the extension", () => {
       reasoning: false,
       drafts: true,
       context: true,
+      jobs: true,
     });
   });
 });

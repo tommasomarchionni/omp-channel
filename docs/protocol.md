@@ -25,6 +25,7 @@ The machine-readable schemas are in [`schema/`](https://github.com/tommasomarchi
 | `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)                                                 |
 | `context.schema.json`        | how full the agent's context is (optional report)                                                                    |
 | `compacted.schema.json`      | the outcome of a `compact` request                                                                                   |
+| `jobs.schema.json`           | the subagents and background commands that run (optional report)                                                     |
 | `config.schema.json`         | the omp-channel configuration file                                                                                   |
 
 The TypeScript module `src/protocol.ts` implements the same rules. Both must change together.
@@ -310,6 +311,7 @@ Paths are relative to `service.url` and configurable in `service.paths`. Default
 | Reasoning   | no default path         | reasoning (section 11)      |
 | Context     | no default path         | context use (section 13)    |
 | Compacted   | no default path         | compaction (section 14)     |
+| Jobs        | no default path         | jobs (section 18)           |
 | Attachment  | no default path (`GET`) | none (section 4.4)          |
 
 Drafts (section 12) are not sent over HTTP: only a custom adapter takes them.
@@ -433,6 +435,7 @@ interface ChannelAdapter {
   draft?(report: DraftReport): Promise<void>; // a piece of the answer being written (section 12)
   context?(report: OutboundContext): Promise<void>; // how full the context is (section 13)
   compacted?(outcome: OutboundCompacted): Promise<void>; // outcome of a compact request (14)
+  jobs?(report: OutboundJobs): Promise<void>; // subagents and background commands that run (18)
   attachment?(request: AttachmentRequest): Promise<Uint8Array>; // content of an attachment (3.7)
   start?(info: AgentStart): Promise<void>; // window and model at start, before receive (below)
   interrupt?(conversationId: string): Promise<void>; // after an interrupt is applied
@@ -458,7 +461,7 @@ declare the window and the model when it registers with its service:
 interface AgentStart {
   contextTokens?: number; // the context window of the model, in tokens, when Oh My Pi gives it
   model?: string; // "provider/id" of the model, one line, at most 200 characters
-  accepts?: "attachments"[]; // what this omp-channel can do with this adapter (section 3.7)
+  accepts?: ("attachments" | "jobs")[]; // what this omp-channel can do with this adapter (3.7, 18)
   at: string; // ISO timestamp
 }
 ```
@@ -1133,6 +1136,8 @@ Every valid `compact` request (section 3.6) gets one outcome.
   `replies.plainText` it can also hold text the model wrote before a tool call and that never
   becomes a reply. `reports.drafts: false` keeps drafts on the machine (section 12).
 - A context report holds numbers and the model name only (section 13).
+- A jobs report holds the name of a subagent, or `command` with the intent the model stated, the
+  state and the times: never the text of a command, its arguments, its output or a path (section 18).
 - A compaction summary is written by the model from the whole session, tool results included, so
   it can hold what the service never saw. Known secret shapes are hidden; it is no guarantee. A
   service that may send `compact` receives it (section 14). The `instructions` of a request reach the
@@ -1162,3 +1167,85 @@ that validates reports against an older copy refuses the new fields, and must up
   (section 3.7), and attachments of other types than those listed in section 3.7.
 - Multiple concurrent conversations in one agent session.
 - Authentication schemes other than a bearer key. Use an adapter module for anything else.
+
+## 18. Subagents and background commands (optional)
+
+omp-channel can tell the service which subagents and background commands of the session are running,
+so a person who watches from outside can see that the agent is still working after it answered. A
+service must not require these reports.
+
+```json
+{
+  "type": "jobs",
+  "conversationId": "c1",
+  "jobs": [
+    {
+      "jobId": "j-1",
+      "kind": "agent",
+      "title": "0-Explore",
+      "state": "running",
+      "startedAt": "2026-12-07T10:00:00.000Z",
+      "revision": 1
+    },
+    {
+      "jobId": "j-2",
+      "parentJobId": "j-1",
+      "kind": "command",
+      "title": "command: Build the package",
+      "state": "done",
+      "startedAt": "2026-12-07T10:00:01.000Z",
+      "endedAt": "2026-12-07T10:00:09.000Z",
+      "revision": 2
+    }
+  ],
+  "at": "2026-12-07T10:00:10.000Z"
+}
+```
+
+| Field            | Meaning                                                                                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `conversationId` | The open conversation. Absent when none is open. Jobs belong to the session, not to a message.                        |
+| `jobs`           | At most 50 jobs. It is the **complete** list: see below.                                                              |
+| `jobId`          | The agent's own id of the job, 1 to 64 of `A-Z a-z 0-9 _ . : -`. Opaque, the same on every report about the job.      |
+| `parentJobId`    | The job of the subagent that started this job, when that job is in the same report.                                   |
+| `kind`           | `agent` (a subagent) or `command` (a command or code that runs in the background).                                    |
+| `title`          | One line of at most 160 characters. A subagent: its name. A command: `command`, then the intent the model stated.     |
+| `state`          | `running`, `done`, `failed` or `stopped` (cancelled).                                                                 |
+| `startedAt`      | When the job started, on the clock of the agent. With `endedAt` it gives the duration.                                |
+| `endedAt`        | When it ended. Absent while `state` is `running`.                                                                     |
+| `revision`       | An integer from 1, grows each time the state or the title of the job changes; a repeat keeps it. Ignore an older one. |
+
+**What is never sent.** The text of a command, its arguments, its output, the prompt of a
+subagent, paths and file names. A command is only called `command`, with the intent the model gave
+it (`activityText` rules of section 10: quotes of the command, secrets, paths and addresses are
+replaced). A job whose intent says nothing is called `command`.
+
+**A complete list.** A report names every job that runs now, and the jobs that ended since the
+last report (each once). A job that ran before and is in neither group is no longer known to the
+agent: the service can close it as ended without an outcome. The first report of a session is sent
+even when the list is empty, which tells the service that nothing runs.
+
+**Where the list comes from.** From Oh My Pi (`getAsyncJobSnapshot()` of the extension context):
+the running jobs and the few that ended last. Nothing is made up. Oh My Pi gives no exit code and
+no step of a job, so the report has none. Only the top-level session reports: a subagent session
+loads the extension too and says nothing.
+
+**When it is sent.** At the start of the session, when a run starts and ends, at the end of each
+turn and of each tool, and after a session switch (a first report again). Otherwise only when
+something changed, and then at most once every 5 seconds: a change that comes sooner is held, and
+Oh My Pi is read again when it is due. While a job runs the same list is sent again every 30
+seconds, so the service sees that the agent is alive.
+
+Only when `reports.jobs` is not `false` (it is `true` by default) and the transport takes the
+report: over HTTP `service.paths.jobs` has no default; a custom adapter takes it when it has the
+`jobs` method. Without one of them Oh My Pi is not even asked for its jobs. MCP push has no way
+back, so nothing is sent.
+
+**Negotiation.** An adapter declares that it reports jobs to its service only when `start` gets
+`accepts: ["jobs"]` (section 6), so a service can tell "no job" from "this agent does not report
+them". Over HTTP every poll carries `x-omp-channel-accepts: jobs` when `service.paths.jobs` is set
+(several features are separated by a comma, as in `attachments,jobs`).
+
+**Delivery.** Best effort, one at a time, in order. A report that is refused or takes more than 5
+seconds is logged once until one is accepted; what the service did not hear is sent again at the
+next reading, with the same revisions.

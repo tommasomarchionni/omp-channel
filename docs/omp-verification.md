@@ -50,6 +50,20 @@ and then `reply`). The `omp` process could reach loopback addresses only.
 
 This run is not part of `npm run omp:e2e`.
 
+## Jobs reports (not verified)
+
+The `jobs` report (docs/protocol.md section 18) reads `getAsyncJobSnapshot()` of the extension
+context, a method of Oh My Pi 19.2.1 found in its source and types. It was **not** run in a live
+session: only unit tests with a fake context exist.
+
+| Check                                                                      | Status       |
+| -------------------------------------------------------------------------- | ------------ |
+| `getAsyncJobSnapshot()` is present in the context of every mode (RPC, TUI) | not verified |
+| A `task` job appears in `running`, then `recent` with `completed`          | not verified |
+| A background `bash` job appears with its command only in `command`/`label` | not verified |
+| `endTime`, `ownerId` and `agentId` are set as the unit tests assume        | not verified |
+| A subagent session loads the extension and `ctx.agent.kind` is `sub` there | not verified |
+
 ## How to run the check
 
 Prerequisites: an `omp` command (Oh My Pi 19.2.1) on the PATH, Bun 1.4.4 or later on the PATH (or

@@ -93,6 +93,11 @@
               "type": "string",
               "pattern": "^/"
             },
+            "jobs": {
+              "description": "Where reports of the subagents and background commands that run are posted. No default: without it none are sent.",
+              "type": "string",
+              "pattern": "^/"
+            },
             "attachment": {
               "description": "Where the content of an attachment is read (GET), with {attachmentId} in place of its id. No default: without it attachments cannot be read over HTTP.",
               "type": "string",
@@ -230,6 +235,11 @@
         },
         "context": {
           "description": "Report how full the agent's context is (window, tokens in use, model), when the transport takes it.",
+          "type": "boolean",
+          "default": true
+        },
+        "jobs": {
+          "description": "Report the subagents and background commands that run (name, state and times, never a command), when the transport takes it.",
           "type": "boolean",
           "default": true
         }

@@ -6,6 +6,7 @@ import type {
   OutboundActivity,
   OutboundCompacted,
   OutboundContext,
+  OutboundJobs,
   OutboundFailure,
   OutboundReasoning,
   OutboundReply,
@@ -114,6 +115,12 @@ export interface ChannelAdapter {
    * sent again. Without it Oh My Pi is not asked for the numbers.
    */
   context?(report: OutboundContext): Promise<void>;
+  /**
+   * Reports the jobs the agent has running in the background (subagents and commands), by name,
+   * state and times only (docs/protocol.md, section 18). Best effort: a report that is refused is
+   * logged once and not sent again. Without it Oh My Pi is not asked for its jobs.
+   */
+  jobs?(report: OutboundJobs): Promise<void>;
   /**
    * Reports the outcome of a `compact` request: `done` with the numbers and the summary Oh My Pi
    * gave, or `failed` with a code and a reason (docs/protocol.md, section 14). Throws when it is not
