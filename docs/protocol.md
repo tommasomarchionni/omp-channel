@@ -492,7 +492,13 @@ omp-channel checks size, SHA-256 and type and writes the file: the adapter never
 logged and `receive` follows anyway. When the session has not started 10 seconds after the extension
 loaded, `start` is called without numbers. It is not called again for a later session or model: the
 context reports (section 13) carry the window and the model whenever they change. An adapter without
-`start` is called as before: `receive` at once.
+`start` gets `receive` at the same moment as one with it, only without the numbers.
+
+**Subagent sessions.** Oh My Pi loads the extension in every subagent session too, and they share
+the adapter of the process. A subagent session (the agent of its context has kind `sub`) opens
+nothing: no `start`, no `receive`, no context report, none of the channel tools (`reply`, `update`,
+`attachment`), no `working` or `free` status, and no console message reaches it. Only the top-level
+session receives and answers the console.
 
 `describe` is optional. The `/channel-status` command shows the transport in use and the text the
 adapter returns. That text is for the person who runs the agent: it must not contain keys or

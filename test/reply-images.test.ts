@@ -32,6 +32,7 @@ after(() => {
 async function channel(adapter: ChannelAdapter, used: ChannelConfig = config, logs: string[] = []) {
   const pi = fakePi();
   createChannelExtension({ config: used, adapter, log: (line) => logs.push(line) })(pi.api);
+  pi.lifecycle("session_start");
   pi.notify({
     type: "mcp_notification",
     server: "omp-channel",
