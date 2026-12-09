@@ -24,6 +24,7 @@ function adapterWith(describe: () => string | Promise<string>): ChannelAdapter {
 async function runStatus(adapter?: ChannelAdapter): Promise<string[]> {
   const pi = fakePi();
   createChannelExtension({ config, adapter })(pi.api);
+  pi.lifecycle("session_start");
   const shown: string[] = [];
   const ctx = {
     ui: { notify: (text: string) => shown.push(text) },
@@ -36,6 +37,7 @@ describe("/channel-status", () => {
   it("is registered by the extension", () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     assert.equal(typeof pi.command(STATUS_COMMAND_NAME).handler, "function");
   });
 

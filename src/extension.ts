@@ -56,6 +56,12 @@ import {
 import { jsonSchemaParameters } from "./tool-schema.js";
 import { segmentsOf } from "./turn.js";
 
+/**
+ * Oh My Pi loads this extension in every subagent session too. Only the top-level session is the
+ * channel: a subagent never starts, receives, registers the channel tools or reports a status.
+ */
+const isSubagent = (ctx: ExtensionContext | undefined): boolean => ctx?.agent?.kind === "sub";
+
 export const REPLY_TOOL_NAME = "reply";
 export const UPDATE_TOOL_NAME = "update";
 export const UPDATE_DESCRIPTION = `While you work on a message, tell the person in one or two sentences what you have reached, for example "The report is open, now I prepare the mockup". Pass the messageId of the message. It is shown in the chat as a message of its own, in the order of time: it is not the start of your answer, so do not repeat it in the reply. At most ${UPDATE_MAX_LENGTH} characters (cut beyond), one every 30 seconds and 6 for each message: the same text twice in a row, one beyond the limits or one after your reply comes back refused with the reason, so do not send it again, put what matters in your reply. Plain sentence with **bold** and \`inline code\` at most: no links, lists, headings, images or questions (ask with the reply tool). Never put secrets in it.`;
@@ -66,6 +72,9 @@ const IMAGES_DESCRIPTION = ` To show pictures, add images: up to ${REPLY_MAX_IMA
 export const ASK_TOOL_NAME = "ask";
 export const ASK_BLOCKED_REASON =
   "The ask tool cannot reach the person here: their chat is the only place they answer. Ask with the reply tool instead: to the messageId of the message it answers, with the question in its question field (options for a choice, allowText for free text), and continue when their answer arrives as a new message.";
+/** The same block in a subagent session, which has no reply tool: only the main session asks. */
+export const ASK_BLOCKED_SUBAGENT_REASON =
+  "The ask tool cannot reach the person from a subagent session. Decide with what you have, or end your answer with the question for the session that started you.";
 
 export interface ChannelExtensionOptions {
   readonly config: ChannelConfig;
@@ -99,6 +108,10 @@ export interface ChannelExtensionOptions {
  * - the `attachment` tool, when the adapter can fetch attachments: the model reads a file a message
  *   carries, written to a private folder that is removed with the conversation and the session;
  * - the adapter receive loop, when an adapter is given, after its `start` hook when it has one.
+ *
+ * The channel tools and the receive loop belong to the top-level session only: at the start of the
+ * session (see openChannel) a subagent session of Oh My Pi opens nothing, and it is never offered a
+ * console message or reports a status.
  */
 export function createChannelExtension(options: ChannelExtensionOptions): ExtensionFactory {
   return (pi: ExtensionAPI): void => {
@@ -222,6 +235,10 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       // Read when a held change is due, so it is the reading of that moment.
       const read = () => readContext(context);
       const observe = (ctx: ExtensionContext, force = false): void => {
+        // A subagent reports no context: it is not the channel (see isSubagent).
+        if (isSubagent(ctx)) {
+          return;
+        }
         context = ctx;
         reports.observe(read, { force });
       };
@@ -281,6 +298,10 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     });
 
     pi.on("mcp_notification", (event, ctx) => {
+      // A subagent takes no message of the console: only the top-level session answers it.
+      if (isSubagent(ctx)) {
+        return;
+      }
       context = ctx;
       const parsed = parseMcpNotification(event, config.mcpServer, config.limits);
       if (parsed === null) {
@@ -299,6 +320,10 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
 
     pi.on("agent_start", (_event, ctx) => {
       context = ctx;
+      // A subagent reports no status: it is not the channel (see isSubagent).
+      if (isSubagent(ctx)) {
+        return;
+      }
       runs += 1;
       dispatcher.setStatus("working");
     });
@@ -306,7 +331,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     pi.on("agent_end", (event, ctx) => {
       context = ctx;
       // A run that Oh My Pi continues (a retry, for example) has not ended: still working.
-      if (event.willContinue === true) {
+      if (isSubagent(ctx) || event.willContinue === true) {
         return;
       }
       const run = runs;
@@ -333,8 +358,8 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       ]);
     });
 
+    const controller = new AbortController();
     if (adapter !== undefined) {
-      const controller = new AbortController();
       pi.on("session_shutdown", async () => {
         // Oh My Pi waits a short time for this handler: report first, then stop the transport.
         await Promise.all([
@@ -344,6 +369,27 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         ]);
         controller.abort();
       });
+    }
+
+    // The channel opens once, at the start of its session: the channel tools are registered and,
+    // with an adapter, `start` is called and `receive` follows it. A subagent session (`ctx.agent`
+    // of kind `sub`) opens nothing. Without a session start in time (START_WAIT_MS) the top-level
+    // session is assumed: a host that gives no start is not a subagent.
+    let opened = false;
+    let cancelWait: () => void = () => undefined;
+    const openChannel = (ctx: ExtensionContext | undefined): void => {
+      if (opened) {
+        return;
+      }
+      opened = true;
+      cancelWait();
+      if (isSubagent(ctx)) {
+        return;
+      }
+      registerChannelTools();
+      if (adapter === undefined) {
+        return;
+      }
       const receive = () => {
         if (!controller.signal.aborted) {
           void runReceiveLoop(adapter, dispatcher, controller.signal, log);
@@ -352,170 +398,168 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       const start = adapter.start;
       if (start === undefined) {
         receive();
-      } else {
-        // The adapter declares the window and the model when it registers: `receive` follows its
-        // `start`, which waits for the session (or START_WAIT_MS without it).
-        let begun = false;
-        let cancelWait: () => void = () => undefined;
-        const begin = (ctx: ExtensionContext | undefined): void => {
-          if (begun) {
-            return;
-          }
-          begun = true;
-          cancelWait();
-          withTimeout(
-            Promise.resolve().then(() =>
-              start.call(
-                adapter,
-                agentStart(ctx, now(), [
-                  ...(readable ? (["attachments"] as const) : []),
-                  ...(reportsJobs ? (["jobs"] as const) : []),
-                ]),
-              ),
-            ),
-            START_TIMEOUT_MS,
-            timer,
-          )
-            .catch((error: unknown) => {
-              log(
-                `the adapter did not accept the start of the agent (${error instanceof Error ? error.name : "unknown"})`,
-              );
-            })
-            .then(receive);
-        };
-        pi.on("session_start", (_event, ctx) => begin(ctx));
-        cancelWait = timer(START_WAIT_MS, () => begin(undefined));
+        return;
       }
-    }
+      // The adapter declares the window and the model when it registers: `receive` follows its
+      // `start`, which waits for the session (or START_WAIT_MS without it).
+      withTimeout(
+        Promise.resolve().then(() =>
+          start.call(
+            adapter,
+            agentStart(ctx, now(), [
+              ...(readable ? (["attachments"] as const) : []),
+              ...(reportsJobs ? (["jobs"] as const) : []),
+            ]),
+          ),
+        ),
+        START_TIMEOUT_MS,
+        timer,
+      )
+        .catch((error: unknown) => {
+          log(
+            `the adapter did not accept the start of the agent (${error instanceof Error ? error.name : "unknown"})`,
+          );
+        })
+        .then(receive);
+    };
+    pi.on("session_start", (_event, ctx) => openChannel(ctx));
+    cancelWait = timer(START_WAIT_MS, () => openChannel(undefined));
 
     // The built-in `ask` tool opens a dialog in the terminal: no person in the chat can answer it,
-    // and the run would wait for ever. It is blocked; the model asks through `reply` instead.
-    pi.on("tool_call", (event) => {
+    // and the run would wait for ever. It is blocked; the model asks through `reply` instead. A
+    // subagent has no `reply` tool: it stays blocked, with a reason that does not send it there.
+    pi.on("tool_call", (event, ctx) => {
       if (event.toolName !== ASK_TOOL_NAME) {
         return undefined;
       }
-      return { block: true, reason: ASK_BLOCKED_REASON };
+      return {
+        block: true,
+        reason: isSubagent(ctx) ? ASK_BLOCKED_SUBAGENT_REASON : ASK_BLOCKED_REASON,
+      };
     });
 
-    pi.registerTool({
-      name: REPLY_TOOL_NAME,
-      label: "Reply to service",
-      // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
-      loadMode: "essential",
-      description: `${REPLY_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}`,
-      parameters: jsonSchemaParameters({
-        type: "object",
-        properties: {
-          messageId: { type: "string", minLength: 1, maxLength: 128 },
-          text: { type: "string", minLength: 1, maxLength: config.limits.maxReplyLength },
-          question: {
-            type: "object",
-            properties: {
-              text: { type: "string", minLength: 1, maxLength: QUESTION_MAX_TEXT_LENGTH },
-              options: {
-                type: "array",
-                minItems: 1,
-                maxItems: QUESTION_MAX_OPTIONS,
-                items: { type: "string", minLength: 1, maxLength: QUESTION_MAX_OPTION_LENGTH },
-              },
-              allowText: { type: "boolean" },
-            },
-            required: ["text"],
-            additionalProperties: false,
-          },
-          // No limit here: Oh My Pi would reject the whole call, and a refused image must not
-          // keep the text from being sent. Declared also when images are turned off, because
-          // Oh My Pi drops an unknown field without telling the model.
-          images: {
-            type: "array",
-            description: config.replies.images
-              ? `Pictures shown with the reply: the path of each file and, as alt, one line of at most ${IMAGE_MAX_ALT_LENGTH} characters that says what it shows.`
-              : "Images are turned off here: leave this out.",
-            items: {
-              type: "object",
-              properties: { path: { type: "string" }, alt: { type: "string" } },
-            },
-          },
-        },
-        required: ["messageId", "text"],
-        additionalProperties: false,
-      }),
-      async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<AgentToolResult> {
-        context = ctx;
-        const parsed = parseReplyInput(params, config.limits);
-        if (!parsed.ok) {
-          return textResult(`Reply rejected: ${parsed.reason}.`);
-        }
-        const { messageId, text, question } = parsed.value;
-        // No file is read for a reply that cannot leave.
-        const loaded = dispatcher.canReply(messageId)
-          ? await loadReplyImages((params as { images?: unknown }).images, {
-              enabled: config.replies.images,
-              workingFolder: ctx.cwd,
-            })
-          : NO_IMAGES;
-        const result = await dispatcher.reply(messageId, text, question, loaded.images);
-        return textResult(replyResultText(result, loaded));
-      },
-    });
-
-    if (adapter?.update !== undefined) {
+    // The channel tools exist in the top-level session only (see openChannel).
+    const registerChannelTools = (): void => {
       pi.registerTool({
-        name: UPDATE_TOOL_NAME,
-        label: "Send an update",
+        name: REPLY_TOOL_NAME,
+        label: "Reply to service",
+        // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
         loadMode: "essential",
-        description: UPDATE_DESCRIPTION,
+        description: `${REPLY_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}`,
         parameters: jsonSchemaParameters({
           type: "object",
           properties: {
             messageId: { type: "string", minLength: 1, maxLength: 128 },
-            text: { type: "string", minLength: 1 },
+            text: { type: "string", minLength: 1, maxLength: config.limits.maxReplyLength },
+            question: {
+              type: "object",
+              properties: {
+                text: { type: "string", minLength: 1, maxLength: QUESTION_MAX_TEXT_LENGTH },
+                options: {
+                  type: "array",
+                  minItems: 1,
+                  maxItems: QUESTION_MAX_OPTIONS,
+                  items: { type: "string", minLength: 1, maxLength: QUESTION_MAX_OPTION_LENGTH },
+                },
+                allowText: { type: "boolean" },
+              },
+              required: ["text"],
+              additionalProperties: false,
+            },
+            // No limit here: Oh My Pi would reject the whole call, and a refused image must not
+            // keep the text from being sent. Declared also when images are turned off, because
+            // Oh My Pi drops an unknown field without telling the model.
+            images: {
+              type: "array",
+              description: config.replies.images
+                ? `Pictures shown with the reply: the path of each file and, as alt, one line of at most ${IMAGE_MAX_ALT_LENGTH} characters that says what it shows.`
+                : "Images are turned off here: leave this out.",
+              items: {
+                type: "object",
+                properties: { path: { type: "string" }, alt: { type: "string" } },
+              },
+            },
           },
           required: ["messageId", "text"],
           additionalProperties: false,
         }),
-        async execute(_toolCallId, params): Promise<AgentToolResult> {
-          const parsed = parseUpdateInput(params);
+        async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<AgentToolResult> {
+          context = ctx;
+          const parsed = parseReplyInput(params, config.limits);
           if (!parsed.ok) {
-            return textResult(`Update rejected: ${parsed.reason}.`);
+            return textResult(`Reply rejected: ${parsed.reason}.`);
           }
-          const result = await dispatcher.update(parsed.value.messageId, parsed.value.text);
-          return textResult(updateResultText(result));
+          const { messageId, text, question } = parsed.value;
+          // No file is read for a reply that cannot leave.
+          const loaded = dispatcher.canReply(messageId)
+            ? await loadReplyImages((params as { images?: unknown }).images, {
+                enabled: config.replies.images,
+                workingFolder: ctx.cwd,
+              })
+            : NO_IMAGES;
+          const result = await dispatcher.reply(messageId, text, question, loaded.images);
+          return textResult(replyResultText(result, loaded));
         },
       });
-    }
 
-    if (store !== undefined && adapter !== undefined) {
-      const reader = new AttachmentReader({
-        adapter,
-        store,
-        find: (messageId, attachmentId) => dispatcher.findAttachment(messageId, attachmentId),
-      });
-      pi.registerTool({
-        name: ATTACHMENT_TOOL_NAME,
-        label: "Read an attachment",
-        loadMode: "essential",
-        description: ATTACHMENT_DESCRIPTION,
-        parameters: jsonSchemaParameters({
-          type: "object",
-          properties: {
-            messageId: { type: "string", minLength: 1, maxLength: 128 },
-            attachmentId: { type: "string", minLength: 1, maxLength: 128 },
+      if (adapter?.update !== undefined) {
+        pi.registerTool({
+          name: UPDATE_TOOL_NAME,
+          label: "Send an update",
+          loadMode: "essential",
+          description: UPDATE_DESCRIPTION,
+          parameters: jsonSchemaParameters({
+            type: "object",
+            properties: {
+              messageId: { type: "string", minLength: 1, maxLength: 128 },
+              text: { type: "string", minLength: 1 },
+            },
+            required: ["messageId", "text"],
+            additionalProperties: false,
+          }),
+          async execute(_toolCallId, params): Promise<AgentToolResult> {
+            const parsed = parseUpdateInput(params);
+            if (!parsed.ok) {
+              return textResult(`Update rejected: ${parsed.reason}.`);
+            }
+            const result = await dispatcher.update(parsed.value.messageId, parsed.value.text);
+            return textResult(updateResultText(result));
           },
-          required: ["messageId", "attachmentId"],
-          additionalProperties: false,
-        }),
-        async execute(_toolCallId, params, signal): Promise<AgentToolResult> {
-          const read = await reader.read(params, signal);
-          return {
-            content: [
-              { type: "text", text: read.text },
-              ...(read.image === undefined ? [] : [{ type: "image" as const, ...read.image }]),
-            ],
-          };
-        },
-      });
-    }
+        });
+      }
+
+      if (store !== undefined && adapter !== undefined) {
+        const reader = new AttachmentReader({
+          adapter,
+          store,
+          find: (messageId, attachmentId) => dispatcher.findAttachment(messageId, attachmentId),
+        });
+        pi.registerTool({
+          name: ATTACHMENT_TOOL_NAME,
+          label: "Read an attachment",
+          loadMode: "essential",
+          description: ATTACHMENT_DESCRIPTION,
+          parameters: jsonSchemaParameters({
+            type: "object",
+            properties: {
+              messageId: { type: "string", minLength: 1, maxLength: 128 },
+              attachmentId: { type: "string", minLength: 1, maxLength: 128 },
+            },
+            required: ["messageId", "attachmentId"],
+            additionalProperties: false,
+          }),
+          async execute(_toolCallId, params, signal): Promise<AgentToolResult> {
+            const read = await reader.read(params, signal);
+            return {
+              content: [
+                { type: "text", text: read.text },
+                ...(read.image === undefined ? [] : [{ type: "image" as const, ...read.image }]),
+              ],
+            };
+          },
+        });
+      }
+    };
 
     pi.registerCommand(STATUS_COMMAND_NAME, {
       description: "Show how the channel is connected and what its adapter reports",

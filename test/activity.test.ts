@@ -71,6 +71,7 @@ async function start(adapter: ChannelAdapter, settings = config) {
     log: (line) => logs.push(line),
     wait: async () => undefined,
   })(pi.api);
+  pi.lifecycle("session_start");
   await flush();
   await flush();
   /** The agent takes the prompt the extension sent for a message, as Oh My Pi announces it. */

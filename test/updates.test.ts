@@ -54,6 +54,7 @@ async function setup(update?: ChannelAdapter["update"]) {
   const pi = fakePi();
   const made = adapterWith(update);
   createChannelExtension({ config, adapter: made.adapter })(pi.api);
+  pi.lifecycle("session_start");
   await flush();
   const send = async (params: unknown) =>
     resultText(
