@@ -498,7 +498,8 @@ context reports (section 13) carry the window and the model whenever they change
 the adapter of the process. A subagent session (the agent of its context has kind `sub`) opens
 nothing: no `start`, no `receive`, no context report, none of the channel tools (`reply`, `update`,
 `attachment`), no `working` or `free` status, and no console message reaches it. Only the top-level
-session receives and answers the console.
+session receives and answers the console. The built-in `ask` tool stays blocked there too, with a
+reason that does not send the subagent to a `reply` tool it does not have.
 
 `describe` is optional. The `/channel-status` command shows the transport in use and the text the
 adapter returns. That text is for the person who runs the agent: it must not contain keys or

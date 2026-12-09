@@ -107,6 +107,20 @@ describe("a subagent session is not the channel", () => {
     assert.deepEqual(calls, [], "a subagent session calls no adapter method");
   });
 
+  it("the ask tool stays blocked in a subagent session without sending it to a reply tool it does not have", () => {
+    const { adapter } = recordingAdapter();
+    const { pi } = startExtension(adapter);
+    const ask = { toolName: "ask", toolCallId: "t1", input: { question: "x" } };
+
+    const inSubagent = pi.toolCall(ask, subagentContext()) as { block?: boolean; reason?: string };
+    const inMain = pi.toolCall(ask) as { block?: boolean; reason?: string };
+
+    assert.equal(inSubagent.block, true, "ask would wait for a person who cannot answer");
+    assert.doesNotMatch(inSubagent.reason ?? "", /reply/i, "a subagent has no reply tool");
+    assert.equal(inMain.block, true);
+    assert.match(inMain.reason ?? "", /reply tool/, "the main session is still sent to reply");
+  });
+
   it("the main session still calls start, opens receive and registers the reply tool", async () => {
     const { adapter, calls, starts } = recordingAdapter();
     const { pi } = startExtension(adapter);

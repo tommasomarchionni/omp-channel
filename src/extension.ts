@@ -72,6 +72,9 @@ const IMAGES_DESCRIPTION = ` To show pictures, add images: up to ${REPLY_MAX_IMA
 export const ASK_TOOL_NAME = "ask";
 export const ASK_BLOCKED_REASON =
   "The ask tool cannot reach the person here: their chat is the only place they answer. Ask with the reply tool instead: to the messageId of the message it answers, with the question in its question field (options for a choice, allowText for free text), and continue when their answer arrives as a new message.";
+/** The same block in a subagent session, which has no reply tool: only the main session asks. */
+export const ASK_BLOCKED_SUBAGENT_REASON =
+  "The ask tool cannot reach the person from a subagent session. Decide with what you have, or end your answer with the question for the session that started you.";
 
 export interface ChannelExtensionOptions {
   readonly config: ChannelConfig;
@@ -423,12 +426,16 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     cancelWait = timer(START_WAIT_MS, () => openChannel(undefined));
 
     // The built-in `ask` tool opens a dialog in the terminal: no person in the chat can answer it,
-    // and the run would wait for ever. It is blocked; the model asks through `reply` instead.
-    pi.on("tool_call", (event) => {
+    // and the run would wait for ever. It is blocked; the model asks through `reply` instead. A
+    // subagent has no `reply` tool: it stays blocked, with a reason that does not send it there.
+    pi.on("tool_call", (event, ctx) => {
       if (event.toolName !== ASK_TOOL_NAME) {
         return undefined;
       }
-      return { block: true, reason: ASK_BLOCKED_REASON };
+      return {
+        block: true,
+        reason: isSubagent(ctx) ? ASK_BLOCKED_SUBAGENT_REASON : ASK_BLOCKED_REASON,
+      };
     });
 
     // The channel tools exist in the top-level session only (see openChannel).
