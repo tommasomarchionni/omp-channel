@@ -5,7 +5,7 @@
  * content is checked and written by AttachmentStore.
  */
 import { readFile } from "node:fs/promises";
-import { AdapterError, type ChannelAdapter } from "./adapter.js";
+import { refusalMessage, type ChannelAdapter } from "./adapter.js";
 import { type AttachmentStore, contentProblem, type SavedAttachment } from "./attachments.js";
 import { IMAGE_MAX_BYTES, type MessageAttachment, type ParseResult } from "./protocol.js";
 
@@ -97,9 +97,8 @@ export class AttachmentReader {
         return { reason: "the service did not give it in time" };
       }
       const detail =
-        error instanceof AdapterError
-          ? error.message
-          : `the request failed (${error instanceof Error ? error.name : "unknown"})`;
+        refusalMessage(error) ??
+        `the request failed (${error instanceof Error ? error.name : "unknown"})`;
       return { reason: `the service did not give it: ${detail}` };
     }
     if (!(bytes instanceof Uint8Array)) {
