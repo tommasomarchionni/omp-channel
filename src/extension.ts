@@ -68,6 +68,12 @@ export const UPDATE_TOOL_NAME = "update";
 export const UPDATE_DESCRIPTION = `While you work on a message, tell the person in one or two sentences what you have reached, for example "The report is open, now I prepare the mockup". Pass the messageId of the message. It is shown in the chat as a message of its own, in the order of time: it is not the start of your answer, so do not repeat it in the reply. At most ${UPDATE_MAX_LENGTH} characters (cut beyond), one every 30 seconds and 6 for each message: the same text twice in a row, one beyond the limits or one after your reply comes back refused with the reason, so do not send it again, put what matters in your reply. Plain sentence with **bold** and \`inline code\` at most: no links, lists, headings, images or questions (ask with the reply tool). Never put secrets in it.`;
 const REPLY_DESCRIPTION =
   "Send a reply to an external message. Pass the messageId shown with that message. Only messageIds received in this session are accepted. To ask the person something, add question: its text, options for a single choice, allowText for a free answer (options, allowText, or both). Their answer arrives later as a new message; do not wait for it in this call.";
+/**
+ * What a reply to a message that already has the final answer becomes: the outcome of work that
+ * continued after it. The service decides the limits and refuses a question or images in it.
+ */
+const OUTCOME_DESCRIPTION =
+  " Replying to a message that already has your final answer sends an outcome, not a reply: a short report of how work that continued after your answer ended. Text only: a question or images in it are refused, and the service keeps its own limits on it. Not for progress (use update while the answer is open), thanks or greetings.";
 const IMAGES_DESCRIPTION = ` To show pictures, add images: up to ${REPLY_MAX_IMAGES} PNG, JPEG or WebP files of at most ${IMAGE_MAX_BYTES / (1024 * 1024)} MiB each, from the working folder or a temporary folder. A path in the text shows the person nothing. The result names the images that were not shown; the text is sent anyway.`;
 /** The built-in tool of Oh My Pi that asks the person in the terminal. */
 export const ASK_TOOL_NAME = "ask";
@@ -452,7 +458,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         label: "Reply to service",
         // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
         loadMode: "essential",
-        description: `${REPLY_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}`,
+        description: `${REPLY_DESCRIPTION}${OUTCOME_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}`,
         parameters: jsonSchemaParameters({
           type: "object",
           properties: {
