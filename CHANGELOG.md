@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-10
+
 ### Changed
 
 - The `reply` tool description says that replying to a message which already has the final answer
