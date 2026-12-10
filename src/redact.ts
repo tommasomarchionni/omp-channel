@@ -70,6 +70,11 @@ export function cleanAnswer(raw: string, maxLength: number): string | undefined 
   return cleanLongText(raw, maxLength, "answer");
 }
 
+/** An update for the person: one line, secrets hidden, at most `maxLength` characters. */
+export function cleanUpdate(raw: string, maxLength: number): string | undefined {
+  return cut(hideSecrets(oneLine(raw)), maxLength);
+}
+
 /** The summary of a compaction, cleaned and cut the same way as an answer. */
 export function cleanSummary(raw: string, maxLength: number): string | undefined {
   return cleanLongText(raw, maxLength, "summary");

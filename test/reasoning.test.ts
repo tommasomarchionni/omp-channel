@@ -300,6 +300,7 @@ async function start(adapter: ChannelAdapter, settings = config) {
     log: () => undefined,
     wait: async () => undefined,
   })(pi.api);
+  pi.lifecycle("session_start");
   await flush();
   await flush();
   const take = () =>
@@ -370,6 +371,7 @@ describe("reasoning in the extension", () => {
       reasoning: false,
       drafts: true,
       context: true,
+      jobs: true,
     });
   });
 });

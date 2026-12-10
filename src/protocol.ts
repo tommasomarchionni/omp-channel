@@ -86,7 +86,7 @@ export interface MessageAttachment {
 }
 
 /** The features of omp-channel that an adapter may declare to its service (`AgentStart.accepts`). */
-export type AcceptedFeature = "attachments";
+export type AcceptedFeature = "attachments" | "jobs";
 
 export type Attribution = "user" | "agent";
 export type AgentStatus = "working" | "free";
@@ -289,6 +289,24 @@ export interface DraftReport {
   readonly at: string;
 }
 
+/** An update for the person has at most this many characters (cut beyond). */
+export const UPDATE_MAX_LENGTH = 280;
+
+/**
+ * A short update the agent sends while it works on a message: a message of its own kind, not the
+ * start of the answer (docs/protocol.md, section 7.3). `text` is one line.
+ */
+export interface OutboundUpdate {
+  readonly type: "update";
+  readonly conversationId: string;
+  /** Unique id of this update, so a retried POST can be recognized. */
+  readonly messageId: string;
+  /** The inbound message the agent is working on. */
+  readonly replyTo: string;
+  readonly text: string;
+  readonly at: string;
+}
+
 export type ActivityState = "running" | "done" | "failed";
 
 /**
@@ -341,9 +359,52 @@ export interface AgentStart {
   /**
    * What this omp-channel can do with the adapter, so the adapter declares it to its service:
    * `attachments` when the model can read attachments through the adapter (it has `attachment`
-   * and `attachments.enabled` is not false). Absent: nothing more than version 0.12.0.
+   * and `attachments.enabled` is not false), `jobs` when the adapter takes job reports (it has
+   * `jobs` and `reports.jobs` is not false). Absent: nothing more than version 0.12.0.
    */
   readonly accepts?: readonly AcceptedFeature[];
+  readonly at: string;
+}
+
+/** A report lists at most this many jobs. */
+export const JOBS_MAX = 50;
+/** The title of a job in a report has at most this many characters. */
+export const JOB_TITLE_MAX_LENGTH = 160;
+/** The id of a job in a report: 1 to 64 of these characters. */
+export const JOB_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+/** `agent` is a subagent; `command` is a command or code that runs in the background. */
+export type JobKind = "agent" | "command";
+export type JobState = "running" | "done" | "failed" | "stopped";
+
+/**
+ * One job of the agent (docs/protocol.md, section 18). `title` is the name of a subagent, or
+ * `command` with the intent the model stated: never the text of a command or its output.
+ */
+export interface JobReport {
+  /** The agent's own id of the job: opaque, the same on every report about it. */
+  readonly jobId: string;
+  /** The job of the subagent that started this job, when that job is in the same report. */
+  readonly parentJobId?: string;
+  readonly kind: JobKind;
+  readonly title: string;
+  readonly state: JobState;
+  readonly startedAt: string;
+  /** Present once the job is not running. */
+  readonly endedAt?: string;
+  /** Grows at every change of the job's state or title; a repeat keeps it. */
+  readonly revision: number;
+}
+
+/**
+ * The jobs the agent has running now, and those that ended since the last report: always the
+ * complete list of what is open, so a running job that is not named is no longer running.
+ */
+export interface OutboundJobs {
+  readonly type: "jobs";
+  /** The open conversation, absent when none is open. */
+  readonly conversationId?: string;
+  readonly jobs: readonly JobReport[];
   readonly at: string;
 }
 
@@ -694,6 +755,25 @@ export function parseReplyInput(
   };
 }
 
+/** The arguments of an `update` call: the message and the text, which is cleaned later. */
+export function parseUpdateInput(raw: unknown): ParseResult<{ messageId: string; text: string }> {
+  if (!isRecord(raw)) {
+    return fail("update must be an object");
+  }
+  const unexpected = Object.keys(raw).find((key) => key !== "messageId" && key !== "text");
+  if (unexpected !== undefined) {
+    return fail(`unexpected field ${unexpected}`);
+  }
+  const messageId = parseId(raw.messageId, "messageId");
+  if (!messageId.ok) {
+    return messageId;
+  }
+  if (typeof raw.text !== "string" || raw.text.trim().length === 0) {
+    return fail("text must be a non-empty string");
+  }
+  return { ok: true, value: { messageId: messageId.value, text: raw.text } };
+}
+
 const QUESTION_FIELDS = ["text", "options", "allowText"];
 
 /**
@@ -885,6 +965,22 @@ export function buildFailure(
   };
 }
 
+export function buildUpdate(
+  conversationId: string,
+  replyTo: string,
+  text: string,
+  report: { messageId: string; at: Date },
+): OutboundUpdate {
+  return {
+    type: "update",
+    conversationId,
+    messageId: report.messageId,
+    replyTo,
+    text,
+    at: report.at.toISOString(),
+  };
+}
+
 export function buildActivity(
   conversationId: string,
   replyTo: string,
@@ -964,6 +1060,19 @@ export function buildContext(
     // came after it (docs/protocol.md, section 13).
     estimate: true,
     ...(reading.model === undefined ? {} : { model: reading.model }),
+    at: at.toISOString(),
+  };
+}
+
+export function buildJobs(
+  conversationId: string | undefined,
+  jobs: readonly JobReport[],
+  at: Date,
+): OutboundJobs {
+  return {
+    type: "jobs",
+    ...(conversationId === undefined ? {} : { conversationId }),
+    jobs,
     at: at.toISOString(),
   };
 }
