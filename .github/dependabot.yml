@@ -16,3 +16,8 @@ updates:
       interval: weekly
     commit-message:
       prefix: "ci"
+    groups:
+      # init, analyze and upload-sarif must run at the same version: one pull request moves them together.
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
