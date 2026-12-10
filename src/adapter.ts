@@ -44,6 +44,19 @@ export interface UpdateReceipt {
   readonly unsupported?: boolean;
 }
 
+/** What the model asks about the other agents (docs/protocol.md, section 19). */
+export type PeerRequest =
+  | { readonly action: "list" }
+  | {
+      readonly action: "send";
+      readonly to: string;
+      readonly text: string;
+      /** The model's id of this message: the service answers a repeat with the first one. */
+      readonly clientId: string;
+      readonly inReplyTo?: string;
+    }
+  | { readonly action: "read"; readonly messageId?: string };
+
 /**
  * A request for the content of an attachment (docs/protocol.md, section 3.7). The ids are those of
  * a message admitted in this session, of the open conversation, and of one of its attachments.
@@ -140,6 +153,14 @@ export interface ChannelAdapter {
    * never chooses a path. Without it attachments cannot be read, and `start` does not offer them.
    */
   attachment?(request: AttachmentRequest): Promise<Uint8Array>;
+  /**
+   * Lists, writes to or reads from the other agents, and returns what the service answered, as
+   * plain JSON data. The adapter adds what proves who this agent is: no credential is in the
+   * request or may be in the result. Throws when the service refuses; the message of an
+   * AdapterError reaches the model. Without it the `peer_*` tools are not offered, `start` does not
+   * offer `peers` and `peer_notice` events are ignored.
+   */
+  peer?(request: PeerRequest, signal: AbortSignal): Promise<unknown>;
   /** Tells the service that an interrupt was applied. Optional. */
   interrupt?(conversationId: string): Promise<void>;
   /** Tells the service that a conversation was closed on the agent side. Optional. */

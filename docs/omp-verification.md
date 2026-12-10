@@ -14,6 +14,24 @@ published.
 Oh My Pi version under test: **19.2.1** (devDependency `@oh-my-pi/pi-coding-agent`, exact version).
 Oh My Pi needs **Bun 1.4.4 or later** at runtime. On 26/11/2026 the system Bun was upgraded to 1.4.5.
 
+## Messages between agents (10/12/2026, Oh My Pi 19.4.11, RPC mode)
+
+The `omp` command 19.4.11 in RPC mode (`--offline --no-session --no-extensions --no-lsp -e
+dist/index.js`), with a clean environment and a fresh home whose `models.yml` names one provider: a
+scripted endpoint on `127.0.0.1` that speaks the OpenAI chat completions stream. No real model and no
+real service were used. An adapter module with `start`, `peer`, `reply`, `failure` and `ack` yielded
+a notice to the idle session, then a message and, 300 ms later, a second notice.
+
+| Check                                                     | Result                                                                                  |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `start` offers the feature                                | pass: `accepts: ["peers"]`                                                              |
+| The three tools are in the requests the endpoint received | pass                                                                                    |
+| A notice to an idle session starts a turn                 | pass: `peer_read`, then `peer_send` reached the adapter with only the documented fields |
+| A notice during a turn waits for it                       | pass: it entered after the answer to the message                                        |
+| The notice owes no reply                                  | pass: one reply, for the message, with its own text; no failure report                  |
+| When that reply left (plain final text, no `reply` call)  | at the end of the run, so after the turn of the notice                                  |
+| With a real service or model, in the terminal interface   | not verified                                                                            |
+
 ## Status
 
 | Check                                                                         | Status       | How it was checked                                                                      |

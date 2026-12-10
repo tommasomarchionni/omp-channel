@@ -26,6 +26,7 @@ import {
 } from "./context.js";
 import { DraftReports } from "./drafts.js";
 import { JobReports, readJobs } from "./jobs.js";
+import { PEER_TOOLS, runPeerTool } from "./peer-tool.js";
 import { ReasoningReports } from "./reasoning.js";
 import { Timeline } from "./timeline.js";
 import type { ChannelAdapter, Delivery } from "./adapter.js";
@@ -107,6 +108,8 @@ export interface ChannelExtensionOptions {
  * - `compact` requests of the service, run between two runs, and their outcomes;
  * - the `attachment` tool, when the adapter can fetch attachments: the model reads a file a message
  *   carries, written to a private folder that is removed with the conversation and the session;
+ * - the `peer_list`, `peer_send` and `peer_read` tools, when the adapter has the peer calls: the
+ *   model exchanges messages with other agents, and `peer_notice` events tell it one has arrived;
  * - the adapter receive loop, when an adapter is given, after its `start` hook when it has one.
  *
  * The channel tools and the receive loop belong to the top-level session only: at the start of the
@@ -128,6 +131,8 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     const store = readable ? (options.attachments ?? new AttachmentStore()) : undefined;
     // What earlier processes left behind is removed at the start.
     void store?.sweep();
+    // The peer tools are offered only when the transport has the peer calls.
+    const peers = config.peers.enabled && adapter?.peer !== undefined;
 
     const session: SessionPort = {
       send: (content, sendOptions) => pi.sendUserMessage(content, sendOptions),
@@ -179,6 +184,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       },
       compact: (event) => compacts.submit(event),
       attachments: readable,
+      peers,
       closed: () => void store?.clear(),
       ...(options.wait === undefined ? {} : { wait: options.wait }),
       ...(options.now === undefined ? {} : { now: options.now }),
@@ -409,6 +415,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
             agentStart(ctx, now(), [
               ...(readable ? (["attachments"] as const) : []),
               ...(reportsJobs ? (["jobs"] as const) : []),
+              ...(peers ? (["peers"] as const) : []),
             ]),
           ),
         ),
@@ -558,6 +565,21 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
             };
           },
         });
+      }
+
+      if (peers && adapter !== undefined) {
+        for (const tool of PEER_TOOLS) {
+          pi.registerTool({
+            name: tool.name,
+            label: tool.label,
+            loadMode: "essential",
+            description: tool.description,
+            parameters: jsonSchemaParameters(tool.parameters),
+            async execute(_toolCallId, params, signal): Promise<AgentToolResult> {
+              return textResult(await runPeerTool(adapter, tool.name, params, signal));
+            },
+          });
+        }
       }
     };
 
