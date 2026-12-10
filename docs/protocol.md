@@ -1187,7 +1187,7 @@ service must not require these reports.
   "conversationId": "c1",
   "jobs": [
     {
-      "jobId": "j-1",
+      "jobId": "job-1",
       "kind": "agent",
       "title": "0-Explore",
       "state": "running",
@@ -1195,8 +1195,8 @@ service must not require these reports.
       "revision": 1
     },
     {
-      "jobId": "j-2",
-      "parentJobId": "j-1",
+      "jobId": "job-2",
+      "parentJobId": "job-1",
       "kind": "command",
       "title": "command: Build the package",
       "state": "done",
@@ -1209,18 +1209,18 @@ service must not require these reports.
 }
 ```
 
-| Field            | Meaning                                                                                                               |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `conversationId` | The open conversation. Absent when none is open. Jobs belong to the session, not to a message.                        |
-| `jobs`           | At most 50 jobs. It is the **complete** list: see below.                                                              |
-| `jobId`          | The agent's own id of the job, 1 to 64 of `A-Z a-z 0-9 _ . : -`. Opaque, the same on every report about the job.      |
-| `parentJobId`    | The job of the subagent that started this job, when that job is in the same report.                                   |
-| `kind`           | `agent` (a subagent) or `command` (a command or code that runs in the background).                                    |
-| `title`          | One line of at most 160 characters. A subagent: its name. A command: `command`, then the intent the model stated.     |
-| `state`          | `running`, `done`, `failed` or `stopped` (cancelled).                                                                 |
-| `startedAt`      | When the job started, on the clock of the agent. With `endedAt` it gives the duration.                                |
-| `endedAt`        | When it ended. Absent while `state` is `running`.                                                                     |
-| `revision`       | An integer from 1, grows each time the state or the title of the job changes; a repeat keeps it. Ignore an older one. |
+| Field            | Meaning                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `conversationId` | The open conversation. Absent when none is open. Jobs belong to the session, not to a message.                                             |
+| `jobs`           | At most 50 jobs. It is the **complete** list: see below.                                                                                   |
+| `jobId`          | `job-` and a number given by omp-channel, never Oh My Pi's own id (it holds words of the command). The same on every report about the job. |
+| `parentJobId`    | The job of the subagent that started this job, when that job is in the same report.                                                        |
+| `kind`           | `agent` (a subagent) or `command` (a command or code that runs in the background).                                                         |
+| `title`          | One line of at most 160 characters. A subagent: its name. A command: `command`, then the intent the model stated.                          |
+| `state`          | `running`, `done`, `failed` or `stopped` (cancelled).                                                                                      |
+| `startedAt`      | When the job started, on the clock of the agent. With `endedAt` it gives the duration.                                                     |
+| `endedAt`        | When it ended. Absent while `state` is `running`.                                                                                          |
+| `revision`       | An integer from 1, grows each time the state or the title of the job changes; a repeat keeps it. Ignore an older one.                      |
 
 **What is never sent.** The text of a command, its arguments, its output, the prompt of a
 subagent, paths and file names. A command is only called `command`, with the intent the model gave

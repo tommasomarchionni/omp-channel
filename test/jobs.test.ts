@@ -89,7 +89,7 @@ describe("job reports", () => {
     const [report] = sent;
     assert.deepEqual(report?.jobs, [
       {
-        jobId: "j1",
+        jobId: "job-1",
         kind: "agent",
         title: "0-Explore",
         state: "running",
@@ -97,7 +97,7 @@ describe("job reports", () => {
         revision: 1,
       },
       {
-        jobId: "j2",
+        jobId: "job-2",
         kind: "command",
         title: "command: Build the package",
         state: "running",
@@ -117,6 +117,34 @@ describe("job reports", () => {
     assert.equal(sent[0]?.jobs[0]?.title, "command");
   });
 
+  it("never send the id of Oh My Pi, which it makes from the command line", async () => {
+    // Oh My Pi 19.4.3, seen in a live session: `./scripts/deploy-customer-acme.sh --dry-run` ran in
+    // the background as job `deploy-customer`, `sleep 4; exit 3` as `sleep-2`.
+    const { sent, observe, set, clock } = reportsWith();
+    const jobs = [
+      job("ProbeHelper", { label: "ProbeHelper", agentId: "ProbeHelper", ownerId: "Main" }),
+      job("deploy-customer", { type: "bash", label: "x", command: "x", ownerId: "ProbeHelper" }),
+      job("sleep-2", { type: "bash", label: "x", command: "x" }),
+    ];
+    set(jobs);
+    await observe();
+    const ids = (sent[0]?.jobs ?? []).map((item) => [item.jobId, item.parentJobId]);
+    assert.deepEqual(ids, [
+      ["job-1", undefined],
+      ["job-2", "job-1"],
+      ["job-3", undefined],
+    ]);
+    clock.advance(JOBS_MIN_INTERVAL_MS);
+    set([jobs[2] as JobReading, job("sleep", { type: "bash", label: "x", command: "x" })]);
+    await observe();
+    assert.deepEqual(
+      sent[1]?.jobs.map((item) => item.jobId),
+      ["job-3", "job-4"],
+      "a job keeps its id, a new one takes the next",
+    );
+    assert.equal(validateJobs(sent[1]), true, JSON.stringify(validateJobs.errors));
+  });
+
   it("report an ended job once, with its outcome and end time, then no more", async () => {
     const { sent, observe, set, clock } = reportsWith();
     set([job("j1")]);
@@ -126,7 +154,7 @@ describe("job reports", () => {
     await observe();
     assert.equal(sent.length, 2);
     assert.deepEqual(sent[1]?.jobs[0], {
-      jobId: "j1",
+      jobId: "job-1",
       kind: "agent",
       title: "0-Explore",
       state: "done",
@@ -192,7 +220,7 @@ describe("job reports", () => {
     assert.equal(sent.length, 2);
     assert.deepEqual(
       sent[1]?.jobs.map((item) => item.jobId),
-      ["j1", "j2"],
+      ["job-1", "job-2"],
     );
   });
 
@@ -205,7 +233,7 @@ describe("job reports", () => {
     await observe();
     assert.deepEqual(
       sent[1]?.jobs.map((item) => item.jobId),
-      ["j2"],
+      ["job-2"],
     );
   });
 
@@ -217,7 +245,7 @@ describe("job reports", () => {
     ]);
     await observe();
     assert.equal(sent[0]?.jobs[0]?.parentJobId, undefined);
-    assert.equal(sent[0]?.jobs[1]?.parentJobId, "j1");
+    assert.equal(sent[0]?.jobs[1]?.parentJobId, "job-1");
     assert.equal(validateJobs(sent[0]), true, JSON.stringify(validateJobs.errors));
   });
 
