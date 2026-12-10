@@ -12,12 +12,14 @@ import {
   buildUpdate,
   UPDATE_MAX_LENGTH,
   formatForSession,
+  formatPeerNotice,
   type InboundEvent,
   type ImageRefusal,
   type MessageAttachment,
   type MessageEvent,
   type ParseResult,
   parseImagesReceipt,
+  type PeerNoticeEvent,
   type ReplyImage,
   type ReplyQuestion,
 } from "./protocol.js";
@@ -67,6 +69,8 @@ export interface DispatcherOptions {
   readonly compact?: (event: CompactEvent) => "admitted" | "duplicate";
   /** True: the model can read attachments with the attachment tool, and is told so. */
   readonly attachments?: boolean;
+  /** True when the model has the peer tools: peer notices then enter the session. */
+  readonly peers?: boolean;
   /** Called after the open conversation was closed by the service. */
   readonly closed?: (conversationId: string) => void;
 }
@@ -472,6 +476,9 @@ export class Dispatcher {
       // Deduplicated by requestId, which a redelivery keeps.
       return this.#options.compact?.(event) ?? "ignored";
     }
+    if (event.type === "peer_notice") {
+      return this.#applyPeerNotice(event);
+    }
 
     const key = deliveryId === undefined ? undefined : `delivery:${deliveryId}`;
     if (key !== undefined && this.#remembered.has(key)) {
@@ -536,6 +543,31 @@ export class Dispatcher {
       this.#attachmentsOf.set(event.messageId, event.attachments);
     }
     this.#waiting.add(event.messageId);
+    return "admitted";
+  }
+
+  /**
+   * A notice opens no conversation and owes no reply. It always waits for the end of what the agent
+   * is doing, whatever `delivery.deliverAs` says, and it is never attributed to a person.
+   */
+  async #applyPeerNotice(event: PeerNoticeEvent): Promise<AdmitOutcome> {
+    if (this.#options.peers !== true) {
+      return "ignored";
+    }
+    const key = `peer:${event.messageId}`;
+    if (this.#remembered.has(key)) {
+      return "duplicate";
+    }
+    try {
+      await this.#options.session.send(formatPeerNotice(event), {
+        deliverAs: "followUp",
+        attribution: "agent",
+      });
+    } catch (error) {
+      this.#options.log(`a peer notice was not admitted (${errorName(error)})`);
+      return "rejected";
+    }
+    this.#remembered.add(key);
     return "admitted";
   }
 

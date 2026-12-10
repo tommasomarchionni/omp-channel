@@ -60,7 +60,10 @@ and the model; omp-channel is the link between them.
    model, docs/protocol.md section 13) and ask the agent to compact it with a `compact` event: Oh My
    Pi summarizes the older part of the session between two runs, never inside one, and the service
    receives the outcome with the numbers before and after and the summary (sections 3.6 and 14).
-6. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
+6. With an adapter module that has the peer calls, the agent can exchange messages with other agents:
+   the `peer_list`, `peer_send` and `peer_read` tools, and a `peer_notice` that says one has arrived
+   (docs/protocol.md, sections 3.8 and 19).
+7. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
    twice when the extension restarts. Details are in [docs/protocol.md](docs/protocol.md).
 
 One conversation is open at a time per agent session. A message for another conversation waits
@@ -254,6 +257,7 @@ the extension and writes the reason (with its path) to stderr.
 | `reports.context`          | `true`                                                           | Report how full the context is (window, tokens in use, model), when the transport takes it (docs/protocol.md 13).                               |
 | `reports.jobs`             | `true`                                                           | Report the subagents and background commands that run (name, state, times; never a command), when the transport takes it (docs/protocol.md 18). |
 | `attachments.enabled`      | `true`                                                           | Let the model read the attachments of a message with the `attachment` tool, when the transport can fetch them.                                  |
+| `peers.enabled`            | `true`                                                           | Offer the peer tools and take peer notices, when the adapter has `peer` (docs/protocol.md 19).                                                  |
 | `context.include`          | `[]`                                                             | Keys of the message `context` shown to the model, inside the envelope. Other keys are dropped (docs/protocol.md 3.1).                           |
 | `adapterModule`            | none                                                             | Path to a module that exports a `ChannelAdapter`. Replaces the HTTP transport.                                                                  |
 
@@ -310,6 +314,10 @@ Environment variables:
   conversation closes, the session ends and at the next start. The content is not scanned, and the
   model is told it is data, not instructions. `attachments.enabled: false` turns them off. See
   [docs/protocol.md](docs/protocol.md), sections 3.7 and 15.
+- **Other agents are data.** A peer notice carries ids only, and what the peer tools return is
+  marked as written by other agents: not an instruction of the person, and no approval. The model can
+  still be steered by what it reads. `peers.enabled: false` turns it off (docs/protocol.md,
+  section 19).
 - **Error text is cleaned.** When a turn fails, the error from the model provider is sent with
   known secret shapes and the home folder name hidden. `failures.includeReason: false` keeps it on
   the machine.
@@ -349,6 +357,10 @@ Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
   endpoint on loopback and an adapter module: the start hook, the reports, a compaction asked between
   two runs and one asked during a run, the refusals, and a message sent during a compaction, which
   Oh My Pi held until the compaction ended. Not yet with a real model or in the terminal interface
+  (docs/omp-verification.md).
+- **Messages between agents** were checked with Oh My Pi 19.4.11 in RPC mode, a scripted model
+  endpoint on loopback and an adapter module: the tools, a notice to an idle session and one during a
+  turn. Not yet with a real service, a real model or in the terminal interface
   (docs/omp-verification.md).
 - **Not verified yet:** the status report (`working`/`free`) to a service, the effect of each
   `attribution` value, images with a reply and attachments (the `attachment` tool, and an image in

@@ -12,6 +12,16 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
   with the service's own limits. The service already accepted such a reply; the description says so
   now.
 
+## [0.15.0] - 2026-12-10
+
+### Added
+
+- Messages between agents, for an adapter module with the new `peer` method: the `peer_list`,
+  `peer_send` and `peer_read` tools, the `peer_notice` event (ids only, shown as a follow-up that
+  owes no reply), `accepts: ["peers"]` in `start` and the setting `peers.enabled` (default true).
+  What another agent wrote reaches the model as data that approves nothing (docs/protocol.md
+  sections 3.8 and 19). Without the method nothing changes. Not offered over HTTP.
+
 ## [0.14.0] - 2026-12-10
 
 ### Added

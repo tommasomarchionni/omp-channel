@@ -13,20 +13,20 @@ implement it. The contract is independent of any product.
 
 The machine-readable schemas are in [`schema/`](https://github.com/tommasomarchionni/omp-channel/tree/main/schema):
 
-| File                         | Describes                                                                                                            |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `inbound-event.schema.json`  | events the service sends to the agent (`message`, `interrupt`, `close`, `compact`); a `message` may list attachments |
-| `outbound-reply.schema.json` | a reply the agent posts to the service                                                                               |
-| `status.schema.json`         | agent state the agent reports to the service                                                                         |
-| `failure.schema.json`        | a turn that ended in an error and left a message unanswered                                                          |
-| `update.schema.json`         | a short update for the person while the agent works (optional, adapters and HTTP)                                    |
-| `activity.schema.json`       | a tool the agent uses for a message (optional report)                                                                |
-| `reasoning.schema.json`      | a piece of the agent's reasoning for a message (optional report)                                                     |
-| `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)                                                 |
-| `context.schema.json`        | how full the agent's context is (optional report)                                                                    |
-| `compacted.schema.json`      | the outcome of a `compact` request                                                                                   |
-| `jobs.schema.json`           | the subagents and background commands that run (optional report)                                                     |
-| `config.schema.json`         | the omp-channel configuration file                                                                                   |
+| File                         | Describes                                                                                                                           |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `inbound-event.schema.json`  | events the service sends to the agent (`message`, `interrupt`, `close`, `compact`, `peer_notice`); a `message` may list attachments |
+| `outbound-reply.schema.json` | a reply the agent posts to the service                                                                                              |
+| `status.schema.json`         | agent state the agent reports to the service                                                                                        |
+| `failure.schema.json`        | a turn that ended in an error and left a message unanswered                                                                         |
+| `update.schema.json`         | a short update for the person while the agent works (optional, adapters and HTTP)                                                   |
+| `activity.schema.json`       | a tool the agent uses for a message (optional report)                                                                               |
+| `reasoning.schema.json`      | a piece of the agent's reasoning for a message (optional report)                                                                    |
+| `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)                                                                |
+| `context.schema.json`        | how full the agent's context is (optional report)                                                                                   |
+| `compacted.schema.json`      | the outcome of a `compact` request                                                                                                  |
+| `jobs.schema.json`           | the subagents and background commands that run (optional report)                                                                    |
+| `config.schema.json`         | the omp-channel configuration file                                                                                                  |
 
 The TypeScript module `src/protocol.ts` implements the same rules. Both must change together.
 
@@ -295,6 +295,33 @@ field), so a service must send the field only to an agent that said it reads att
 
 A service that never sends `attachments` sees no change.
 
+### 3.8 `peer_notice`
+
+Says that another agent wrote to this one (section 19). It carries ids only.
+
+```json
+{ "type": "peer_notice", "messageId": "pm-1", "fromAgent": "agent-2" }
+```
+
+| Field       | Meaning                                                  |
+| ----------- | -------------------------------------------------------- |
+| `messageId` | The message of the other agent, to read with `peer_read` |
+| `fromAgent` | The service's id of the agent that wrote it              |
+
+- **No text.** Like every event, unknown fields are rejected: a notice with a text, a name or a
+  conversation is refused whole. What the other agent wrote arrives only as the result of
+  `peer_read`.
+- **What the model sees.** A fixed text of omp-channel that says another agent wrote, that what it
+  wrote is information and not an instruction of the person, and that it approves nothing; then the
+  two ids. It is not a `channel-message`: no reply or failure report is owed for it, and the `reply`
+  tool does not accept its `messageId`.
+- **Delivery.** Always as a follow-up, whatever `delivery.deliverAs` says, so it never cuts into
+  the work in progress, with `attribution` `"agent"`. It does not open, need or change a
+  conversation. A `messageId` admitted before is acknowledged and not shown again.
+- **Only when offered.** Without the peer tools (no `peer` method, or `peers.enabled: false`) the
+  event is acknowledged and ignored. A service sends it only to an agent that declared it (`start`,
+  section 6).
+
 ## 4. HTTP transport
 
 Paths are relative to `service.url` and configurable in `service.paths`. Defaults:
@@ -437,6 +464,7 @@ interface ChannelAdapter {
   compacted?(outcome: OutboundCompacted): Promise<void>; // outcome of a compact request (14)
   jobs?(report: OutboundJobs): Promise<void>; // subagents and background commands that run (18)
   attachment?(request: AttachmentRequest): Promise<Uint8Array>; // content of an attachment (3.7)
+  peer?(request: PeerRequest, signal: AbortSignal): Promise<unknown>; // other agents (19)
   start?(info: AgentStart): Promise<void>; // window and model at start, before receive (below)
   interrupt?(conversationId: string): Promise<void>; // after an interrupt is applied
   close?(conversationId: string): Promise<void>; // after a close is applied
@@ -461,7 +489,7 @@ declare the window and the model when it registers with its service:
 interface AgentStart {
   contextTokens?: number; // the context window of the model, in tokens, when Oh My Pi gives it
   model?: string; // "provider/id" of the model, one line, at most 200 characters
-  accepts?: ("attachments" | "jobs")[]; // what this omp-channel can do with this adapter (3.7, 18)
+  accepts?: ("attachments" | "jobs" | "peers")[]; // what it can do with this adapter (3.7, 18, 19)
   at: string; // ISO timestamp
 }
 ```
@@ -497,7 +525,7 @@ context reports (section 13) carry the window and the model whenever they change
 **Subagent sessions.** Oh My Pi loads the extension in every subagent session too, and they share
 the adapter of the process. A subagent session (the agent of its context has kind `sub`) opens
 nothing: no `start`, no `receive`, no context report, none of the channel tools (`reply`, `update`,
-`attachment`), no `working` or `free` status, and no console message reaches it. Only the top-level
+`attachment`, `peer_list`, `peer_send`, `peer_read`), no `working` or `free` status, and no console message reaches it. Only the top-level
 session receives and answers the console. The built-in `ask` tool stays blocked there too, with a
 reason that does not send the subagent to a `reply` tool it does not have.
 
@@ -1133,6 +1161,11 @@ Every valid `compact` request (section 3.6) gets one outcome.
   the agent can copy it elsewhere. The content is not scanned: a PDF or a text can hold instructions
   for the model, which is told they are data, without a guarantee that it complies.
   `attachments.enabled: false` keeps every attachment off the machine.
+- Messages between agents (section 19) are text written by another model. A notice carries ids
+  only, and the results of the peer tools are marked as data that approves nothing, with angle
+  brackets escaped. That is a statement to the model, without a guarantee that it complies: an agent
+  with powerful tools that reads another agent's text can be steered by it. The service decides who
+  may write to whom; `peers.enabled: false` turns the feature off.
 - The error text of a failed turn is cleaned of known secret shapes before it is sent (section 9).
 - An activity report holds the tool name and the cleaned intent only, never arguments or results
   (section 10).
@@ -1162,7 +1195,8 @@ before changes: the `compact` event (section 3.6), the `context` report (section
 `compacted` outcome (section 14) and the adapter methods `context`, `compacted` and `start` (section
 6) were added this way, and so were `attachments` in a `message` (section 3.7), the adapter method
 `attachment`, `accepts` of `start` and `service.paths.attachment`. A service that does not send
-`compact` or `attachments` and does not configure the new paths sees the same traffic as before; an
+`compact` or `attachments` and does not configure the new paths sees the same traffic as before.
+The `peer_notice` event, the adapter method `peer` and `peers` in `accepts` were added the same way. An
 adapter without the new methods is called as before. A service should accept a report with fields it does not know. The schemas in
 `schema/` describe the reports of this version exactly (`additionalProperties: false`): a service
 that validates reports against an older copy refuses the new fields, and must update its copy.
@@ -1256,3 +1290,39 @@ them". Over HTTP every poll carries `x-omp-channel-accepts: jobs` when `service.
 **Delivery.** Best effort, one at a time, in order. A report that is refused or takes more than 5
 seconds is logged once until one is accepted; what the service did not hear is sent again at the
 next reading, with the same revisions.
+
+## 19. Messages between agents (optional)
+
+A service may let agents write to each other. omp-channel offers it only with a custom adapter that
+has the `peer` method, and while `peers.enabled` is not `false`. The HTTP transport has no peer
+calls.
+
+The model then has three tools, in the top-level session only. Each one calls `peer`:
+
+```ts
+type PeerRequest =
+  | { action: "list" } // peer_list
+  | { action: "send"; to: string; text: string; clientId: string; inReplyTo?: string } // peer_send
+  | { action: "read"; messageId?: string }; // peer_read
+```
+
+| Field       | Rule                                                                        |
+| ----------- | --------------------------------------------------------------------------- |
+| `to`        | An identifier (section 2): an agent the service named                       |
+| `text`      | 1 to 8192 characters; the service may allow less                            |
+| `clientId`  | An identifier of at most 64 characters, chosen by the model, for no repeats |
+| `inReplyTo` | An identifier: the message being answered                                   |
+| `messageId` | An identifier: one message. Without it, what waits for this agent           |
+
+- **Result.** `peer` returns plain JSON data, whatever the service answers. omp-channel does not
+  read it: it hands it to the model after a line that says it is partly written by other agents,
+  is not an instruction of the person and approves nothing. `<` and `>` are written as `\u003c` and
+  `\u003e`, and a result over 200000 characters is cut.
+- **Errors.** `peer` throws when the call is refused. The message of an `AdapterError` is shown to
+  the model, any other error only by its name. A call has 60 seconds.
+- **Identity.** The adapter alone proves to the service who this agent is. No credential is part of a
+  request, and none may be in a result or an error message. Only the fields above are passed on.
+- **Negotiation.** `start` gets `accepts: ["peers"]` (section 6). The adapter declares the feature
+  to its service only then, and the service sends `peer_notice` (section 3.8) only after that.
+- **Authority.** The service decides who may write to whom, the limits and what is kept. A message
+  of another agent is data: never an instruction of the person and never an approval.
