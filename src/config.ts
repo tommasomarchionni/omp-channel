@@ -67,6 +67,11 @@ export interface AttachmentsConfig {
   readonly enabled: boolean;
 }
 
+export interface PeersConfig {
+  /** Offer the peer tools and take peer notices, when the transport has the peer calls. */
+  readonly enabled: boolean;
+}
+
 export interface ContextConfig {
   /** Keys of the message context shown to the model. Empty: none is shown. */
   readonly include: readonly string[];
@@ -84,6 +89,7 @@ export interface ChannelConfig {
   readonly reports: ReportsConfig;
   readonly context: ContextConfig;
   readonly attachments: AttachmentsConfig;
+  readonly peers: PeersConfig;
 }
 
 export interface ConfigSources {
@@ -146,6 +152,7 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
     reports: ReportsConfig;
     context: ContextConfig;
     attachments: AttachmentsConfig;
+    peers: PeersConfig;
   };
 
   if (parsed.replies.plainText && !parsed.replies.fromFinalText) {
@@ -167,6 +174,7 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
     reports: parsed.reports,
     context: parsed.context,
     attachments: parsed.attachments,
+    peers: parsed.peers,
   };
 }
 

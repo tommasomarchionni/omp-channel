@@ -259,6 +259,19 @@
       },
       "default": {}
     },
+    "peers": {
+      "description": "Messages between agents (docs/protocol.md, section 19), with an adapter module that has the peer calls.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Offer the peer_list, peer_send and peer_read tools and take peer notices. false: neither.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "default": {}
+    },
     "context": {
       "description": "Extra facts of a message (the context object of the inbound event). The model sees only the keys listed here, and only when the message has them.",
       "type": "object",

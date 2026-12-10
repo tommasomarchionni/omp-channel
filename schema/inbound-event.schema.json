@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.com/omp-channel/schema/inbound-event.schema.json",
   "title": "Inbound event (service to agent)",
-  "description": "An event the service sends to the agent (message, interrupt, close, compact). Identifiers use letters, digits, dot, colon, underscore and dash.",
+  "description": "An event the service sends to the agent (message, interrupt, close, compact, peer_notice). Identifiers use letters, digits, dot, colon, underscore and dash.",
   "$defs": {
     "id": {
       "type": "string",
@@ -164,6 +164,24 @@
           "minLength": 1,
           "maxLength": 2000,
           "pattern": "^[^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f]*$"
+        }
+      }
+    },
+    {
+      "title": "peer_notice",
+      "description": "Another agent wrote to this one. Ids only: the text is read with the peer_read tool.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "messageId", "fromAgent"],
+      "properties": {
+        "type": {
+          "const": "peer_notice"
+        },
+        "messageId": {
+          "$ref": "#/$defs/id"
+        },
+        "fromAgent": {
+          "$ref": "#/$defs/id"
         }
       }
     },
