@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AdapterError, type ChannelAdapter } from "./adapter.js";
 import type { ChannelConfig } from "./config.js";
-import { cleanAnswer, cleanReason } from "./redact.js";
+import { cleanAnswer, cleanReason, cleanUpdate } from "./redact.js";
 import type { SendUserMessageOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import {
   type AgentStatus,
@@ -9,6 +9,8 @@ import {
   type CompactEvent,
   buildReply,
   buildStatus,
+  buildUpdate,
+  UPDATE_MAX_LENGTH,
   formatForSession,
   type InboundEvent,
   type ImageRefusal,
@@ -85,6 +87,15 @@ export interface ImagesNotShown {
   /** How many more are missing from its count. */
   readonly unnamed: number;
 }
+
+/**
+ * The outcome of an update. `refused`: the service did not show it, for the reason it gave (a known
+ * code or a cleaned sentence). `unsupported`: the service has no updates. `ok: false`: it was not
+ * sent at all.
+ */
+export type UpdateResult =
+  | { ok: true; refused?: string; unsupported?: true }
+  | { ok: false; reason: string };
 
 const MAX_REMEMBERED = 1000;
 
@@ -260,6 +271,47 @@ export class Dispatcher {
       const detail =
         error instanceof AdapterError ? error.message : `the request failed (${errorName(error)})`;
       return { ok: false, reason: `the service did not accept the reply: ${detail}` };
+    }
+  }
+
+  /**
+   * A short update for the person while the agent works on a message. The service decides on the
+   * limits (how many, how often, twice in a row); here only what cannot be sent is refused: an
+   * unknown message, one that already has its reply, text that is empty after cleaning.
+   */
+  async update(messageId: string, text: string): Promise<UpdateResult> {
+    const conversation = this.#conversationOf.get(messageId);
+    if (conversation === undefined) {
+      return { ok: false, reason: "unknown messageId" };
+    }
+    const adapter = this.#options.adapter;
+    if (adapter?.update === undefined) {
+      return { ok: true, unsupported: true };
+    }
+    if (this.#answered.has(messageId)) {
+      return { ok: true, refused: "agent_update_closed" };
+    }
+    const clean = cleanUpdate(text, UPDATE_MAX_LENGTH);
+    if (clean === undefined) {
+      return { ok: false, reason: "text must be a non-empty string" };
+    }
+    const update = buildUpdate(conversation, messageId, clean, {
+      messageId: this.#newId(),
+      at: this.#now(),
+    });
+    try {
+      const receipt = await adapter.update(update);
+      if (receipt?.unsupported === true) {
+        return { ok: true, unsupported: true };
+      }
+      if (typeof receipt?.refused === "string") {
+        return { ok: true, refused: cleanReason(receipt.refused) ?? "no reason given" };
+      }
+      return { ok: true };
+    } catch (error) {
+      const detail =
+        error instanceof AdapterError ? error.message : `the request failed (${errorName(error)})`;
+      return { ok: false, reason: detail };
     }
   }
 

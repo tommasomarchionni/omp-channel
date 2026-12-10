@@ -443,9 +443,11 @@ describe("the start hook of an adapter", () => {
     assert.deepEqual(logs, ["the adapter did not accept the start of the agent (TimeoutError)"]);
   });
 
-  it("is not needed: an adapter without it receives at once", async () => {
+  it("is not needed: an adapter without it receives once the session starts", async () => {
     const { adapter, order } = contextAdapter();
-    startExtension(adapter);
+    const { pi } = startExtension(adapter);
+    assert.deepEqual(order, [], "receive waits for the start of the session (the role is known)");
+    pi.lifecycle("session_start", fakeContext());
     await flush();
     assert.deepEqual(order, ["receive"]);
   });

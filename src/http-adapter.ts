@@ -4,14 +4,17 @@ import {
   type ChannelAdapter,
   type Delivery,
   type ReplyReceipt,
+  type UpdateReceipt,
 } from "./adapter.js";
 import type { PollConfig, ServiceConfig } from "./config.js";
 import {
   type InboundEvent,
   type Limits,
   type OutboundActivity,
+  type OutboundUpdate,
   type OutboundCompacted,
   type OutboundContext,
+  type OutboundJobs,
   type OutboundReasoning,
   type OutboundFailure,
   type OutboundReply,
@@ -43,9 +46,11 @@ export const ATTACHMENT_TIMEOUT_MS = 60_000;
  * - POST paths.replies with a reply; POST paths.status with an agent status;
  * - POST paths.failures when a turn ended in an error and a message got no answer;
  * - POST paths.activity, only when that path is configured, with the tools being used.
+ * - POST paths.updates, only when that path is configured, with a short update while the agent works.
  * - POST paths.reasoning, only when that path is configured, with pieces of the reasoning.
  * - POST paths.context and paths.compacted, only when configured, with how full the context is and
  *   the outcomes of compact requests.
+ * - POST paths.jobs, only when configured, with the subagents and background commands that run.
  * - GET paths.attachment, only when configured, for the bytes of an attachment; the polls then say
  *   that attachments are accepted (ACCEPTS_HEADER).
  * A delivery that is not acknowledged before its lease ends is delivered again by the service.
@@ -92,7 +97,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       );
     }
     if (!response.ok) {
-      throw new AdapterError(`the service answered with HTTP ${response.status}`);
+      throw new AdapterError(`the service answered with HTTP ${response.status}`, response.status);
     }
     return response;
   };
@@ -102,6 +107,10 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   };
 
   const attachmentPath = service.paths.attachment;
+  const accepted = [
+    ...(attachmentPath === undefined ? [] : ["attachments"]),
+    ...(service.paths.jobs === undefined ? [] : ["jobs"]),
+  ];
 
   const poll_ = async (signal: AbortSignal): Promise<Delivery[]> => {
     const response = await request(
@@ -109,7 +118,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       `${service.paths.messages}?limit=${poll.batchSize}`,
       undefined,
       signal,
-      attachmentPath === undefined ? {} : { headers: { [ACCEPTS_HEADER]: "attachments" } },
+      accepted.length === 0 ? {} : { headers: { [ACCEPTS_HEADER]: accepted.join(",") } },
     );
     const body: unknown = await response.json().catch(() => undefined);
     if (
@@ -145,6 +154,8 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   const reasoningPath = service.paths.reasoning;
   const contextPath = service.paths.context;
   const compactedPath = service.paths.compacted;
+  const jobsPath = service.paths.jobs;
+  const updatesPath = service.paths.updates;
 
   return {
     ...(activityPath === undefined
@@ -152,6 +163,29 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       : {
           async activity(activity: OutboundActivity): Promise<void> {
             await request("POST", activityPath, activity, undefined);
+          },
+        }),
+
+    ...(updatesPath === undefined
+      ? {}
+      : {
+          async update(update: OutboundUpdate): Promise<UpdateReceipt | undefined> {
+            let response: Response;
+            try {
+              response = await request("POST", updatesPath, update, undefined);
+            } catch (error) {
+              // A service without updates answers 404 or 501: that is not a failure.
+              if (error instanceof AdapterError && (error.status === 404 || error.status === 501)) {
+                return { unsupported: true };
+              }
+              throw error;
+            }
+            const body: unknown = await response.json().catch(() => undefined);
+            const refused =
+              typeof body === "object" && body !== null
+                ? (body as { refused?: unknown }).refused
+                : undefined;
+            return typeof refused === "string" ? { refused } : undefined;
           },
         }),
 
@@ -168,6 +202,14 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       : {
           async context(report: OutboundContext): Promise<void> {
             await request("POST", contextPath, report, undefined);
+          },
+        }),
+
+    ...(jobsPath === undefined
+      ? {}
+      : {
+          async jobs(report: OutboundJobs): Promise<void> {
+            await request("POST", jobsPath, report, undefined);
           },
         }),
 

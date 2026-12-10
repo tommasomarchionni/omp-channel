@@ -117,6 +117,19 @@ describe("loadConfig", () => {
     assert.equal(loadConfig(sources({ [configPath]: off })).reports.context, false);
   });
 
+  it("reports the jobs by default, and the setting and the path are read from the file", () => {
+    assert.equal(loadConfig(sources({})).reports.jobs, true);
+    const off = JSON.stringify({ reports: { jobs: false } });
+    assert.equal(loadConfig(sources({ [configPath]: off })).reports.jobs, false);
+    const plain = loadConfig(sources({ [configPath]: serviceFile }, { OMP_CHANNEL_KEY: "k" }));
+    assert.equal(plain.service?.paths.jobs, undefined);
+    const file = JSON.stringify({
+      service: { url: "https://chat.example.com/api", paths: { jobs: "/jobs" } },
+    });
+    const config = loadConfig(sources({ [configPath]: file }, { OMP_CHANNEL_KEY: "k" }));
+    assert.equal(config.service?.paths.jobs, "/jobs");
+  });
+
   it("reads the context and compaction paths of a service, which have no default", () => {
     const plain = loadConfig(sources({ [configPath]: serviceFile }, { OMP_CHANNEL_KEY: "k" }));
     assert.equal(plain.service?.paths.context, undefined);

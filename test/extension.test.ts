@@ -73,6 +73,7 @@ describe("MCP push path", () => {
   it("admits a notification as a follow-up and only once", async () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     pi.notify(messageEvent("m1"));
     pi.notify(messageEvent("m1"));
     await flush();
@@ -84,6 +85,7 @@ describe("MCP push path", () => {
     const logs: string[] = [];
     const pi = fakePi();
     createChannelExtension({ config, log: (line) => logs.push(line) })(pi.api);
+    pi.lifecycle("session_start");
     pi.notify({ ...messageEvent("m1"), server: "other" });
     pi.notify({
       ...messageEvent("m2"),
@@ -106,6 +108,7 @@ describe("MCP push path", () => {
     const logs: string[] = [];
     const pi = fakePi("reject");
     createChannelExtension({ config, log: (line) => logs.push(line) })(pi.api);
+    pi.lifecycle("session_start");
     pi.notify(messageEvent("m1"));
     await flush();
     await flush();
@@ -122,6 +125,7 @@ describe("reply tool", () => {
   it("is registered with a strict schema", () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     const tool = pi.tool(REPLY_TOOL_NAME);
     const schema = tool.parameters as unknown as {
       required: string[];
@@ -134,6 +138,7 @@ describe("reply tool", () => {
   it("refuses a messageId that was not delivered in this session", async () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     const result = await pi
       .tool(REPLY_TOOL_NAME)
       .execute("t1", { messageId: "x", text: "y" }, undefined, undefined, fakeContext());
@@ -143,6 +148,7 @@ describe("reply tool", () => {
   it("rejects invalid arguments before doing anything", async () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     const result = await pi
       .tool(REPLY_TOOL_NAME)
       .execute("t2", { messageId: "x", text: "" }, undefined, undefined, fakeContext());
@@ -154,6 +160,7 @@ describe("reply tool", () => {
     const adapter = scriptedAdapter([delivery("d1", "m1")]);
     const stop = new AbortController();
     createChannelExtension({ config, adapter })(pi.api);
+    pi.lifecycle("session_start");
     await flush();
     pi.notify(messageEvent("m1"));
     const result = await pi
@@ -174,6 +181,7 @@ describe("reply tool", () => {
       return { questionRefused: "another question waits for an answer" };
     };
     createChannelExtension({ config, adapter })(pi.api);
+    pi.lifecycle("session_start");
     await flush();
     pi.notify(messageEvent("m1"));
     const question = { text: "Which environment?", options: ["Test", "Staging"] };
@@ -196,6 +204,7 @@ describe("reply tool", () => {
   it("rejects a question without a way to answer before doing anything", async () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     const result = await pi
       .tool(REPLY_TOOL_NAME)
       .execute(
@@ -214,6 +223,7 @@ describe("reply tool", () => {
   it("reports that replies are not configured when there is no adapter", async () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     pi.notify(messageEvent("m1"));
     await flush();
     const result = await pi
@@ -228,6 +238,7 @@ describe("adapter receive loop", () => {
     const pi = fakePi();
     const adapter = scriptedAdapter([delivery("d1", "m1"), delivery("d2", "m2")]);
     createChannelExtension({ config, adapter })(pi.api);
+    pi.lifecycle("session_start");
     await flush();
     await flush();
     assert.equal(pi.sent.length, 2);
@@ -250,6 +261,7 @@ describe("adapter receive loop", () => {
     };
     const adapter = scriptedAdapter([delivery("d1", "m1"), other]);
     createChannelExtension({ config, adapter })(pi.api);
+    pi.lifecycle("session_start");
     await flush();
     await flush();
     // c2 is refused while c1 is open: it is neither admitted nor acknowledged.
@@ -262,6 +274,7 @@ describe("adapter receive loop", () => {
     const pi = fakePi();
     const adapter = scriptedAdapter([delivery("d1", "m1")]);
     createChannelExtension({ config, adapter })(pi.api);
+    pi.lifecycle("session_start");
     await flush();
     pi.lifecycle("agent_start");
     pi.lifecycle("agent_end");
@@ -289,6 +302,7 @@ describe("adapter receive loop", () => {
       reply: async () => undefined,
     };
     createChannelExtension({ config, adapter })(pi.api);
+    pi.lifecycle("session_start");
     pi.lifecycle("session_shutdown");
     await flush();
     assert.equal(finished, true);
@@ -299,6 +313,7 @@ describe("the built-in ask tool", () => {
   it("is blocked, and the model is told to ask through the reply tool", () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     const result = pi.toolCall({ toolName: "ask", toolCallId: "t1", input: { question: "x" } });
     assert.equal(result?.block, true);
     assert.match(result?.reason ?? "", /reply tool/);
@@ -307,6 +322,7 @@ describe("the built-in ask tool", () => {
   it("leaves the other tools alone", () => {
     const pi = fakePi();
     createChannelExtension({ config })(pi.api);
+    pi.lifecycle("session_start");
     assert.equal(pi.toolCall({ toolName: "bash", toolCallId: "t2", input: {} }), undefined);
   });
 });

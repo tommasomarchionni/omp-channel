@@ -6,10 +6,12 @@ import type {
   OutboundActivity,
   OutboundCompacted,
   OutboundContext,
+  OutboundJobs,
   OutboundFailure,
   OutboundReasoning,
   OutboundReply,
   OutboundStatus,
+  OutboundUpdate,
 } from "./protocol.js";
 
 /** One event from a service, with the lease id that the service uses for acknowledgement. */
@@ -29,6 +31,17 @@ export interface Delivery {
 export interface ReplyReceipt {
   readonly questionRefused?: string;
   readonly images?: ImagesReceipt;
+}
+
+/**
+ * What a service may answer to an update (docs/protocol.md, section 7.3). `refused` says that the
+ * update was not shown and why: the reason the service gave, a known code (`agent_update_too_soon`,
+ * `agent_update_too_many`, `agent_update_duplicate`, `agent_update_closed`) or a plain sentence.
+ * `unsupported` says that the service has no updates at all. Nothing means that it was shown.
+ */
+export interface UpdateReceipt {
+  readonly refused?: string;
+  readonly unsupported?: boolean;
 }
 
 /**
@@ -77,6 +90,13 @@ export interface ChannelAdapter {
    */
   activity?(activity: OutboundActivity): Promise<void>;
   /**
+   * Sends a short update for the person while the agent works on a message (docs/protocol.md,
+   * section 7.3). It may return a receipt: the service refused it (too soon, too many, twice, after
+   * the final answer) or does not take updates. Throws when the request fails. Without it the
+   * `update` tool is not offered to the model.
+   */
+  update?(update: OutboundUpdate): Promise<void | UpdateReceipt>;
+  /**
    * Reports a piece of the agent's reasoning for a message. Best effort: a piece that is refused is
    * logged and not sent again. Without it no reasoning is collected. `block` says which block of
    * thinking the piece belongs to, and `order` places that block among the tool uses of the message
@@ -95,6 +115,12 @@ export interface ChannelAdapter {
    * sent again. Without it Oh My Pi is not asked for the numbers.
    */
   context?(report: OutboundContext): Promise<void>;
+  /**
+   * Reports the jobs the agent has running in the background (subagents and commands), by name,
+   * state and times only (docs/protocol.md, section 18). Best effort: a report that is refused is
+   * logged once and not sent again. Without it Oh My Pi is not asked for its jobs.
+   */
+  jobs?(report: OutboundJobs): Promise<void>;
   /**
    * Reports the outcome of a `compact` request: `done` with the numbers and the summary Oh My Pi
    * gave, or `failed` with a code and a reason (docs/protocol.md, section 14). Throws when it is not
@@ -138,8 +164,12 @@ export function isChannelAdapter(value: unknown): value is ChannelAdapter {
  * contain the service key, request bodies, or message text.
  */
 export class AdapterError extends Error {
-  constructor(message: string) {
+  /** The HTTP status when the service answered with one. */
+  readonly status: number | undefined;
+
+  constructor(message: string, status?: number) {
     super(message);
+    this.status = status;
     this.name = "AdapterError";
   }
 }

@@ -474,6 +474,7 @@ async function start(adapter: ChannelAdapter, settings = config) {
     log: (line) => logs.push(line),
     wait: async () => undefined,
   })(pi.api);
+  pi.lifecycle("session_start");
   await flush();
   await flush();
   const prompt = () => pi.sent[0]?.content ?? "";

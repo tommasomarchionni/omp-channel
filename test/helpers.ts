@@ -116,11 +116,14 @@ export function fakePi(sendMode: "accept" | "hold" | "reject" = "accept") {
       }
     },
     /** Result of the first handler of `tool_call` that answers (undefined when none does). */
-    toolCall(event: { toolName: string; toolCallId: string; input: Record<string, unknown> }) {
+    toolCall(
+      event: { toolName: string; toolCallId: string; input: Record<string, unknown> },
+      ctx: ExtensionContext = fakeContext(),
+    ) {
       for (const handler of lifecycleHandlers.get("tool_call") ?? []) {
         const result = (handler as unknown as (e: unknown, c: unknown) => unknown)(
           { type: "tool_call", ...event },
-          fakeContext(),
+          ctx,
         );
         if (result !== undefined) {
           return result as { block?: boolean; reason?: string };

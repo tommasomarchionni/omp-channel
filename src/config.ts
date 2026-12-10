@@ -58,6 +58,8 @@ export interface ReportsConfig {
   readonly drafts: boolean;
   /** Tell the service how full the context of the agent is, when the adapter takes it. */
   readonly context: boolean;
+  /** Tell the service which subagents and background commands run, when the adapter takes it. */
+  readonly jobs: boolean;
 }
 
 export interface AttachmentsConfig {
@@ -222,6 +224,10 @@ export interface ServicePaths {
   context?: string;
   /** No default: without it no compaction outcome is sent over HTTP. */
   compacted?: string;
+  /** No default: without it no job report is sent over HTTP. */
+  jobs?: string;
+  /** No default: without it the update tool is not offered over HTTP. */
+  updates?: string;
   /** No default: without it attachments cannot be read over HTTP. Holds `{attachmentId}`. */
   attachment?: string;
 }
