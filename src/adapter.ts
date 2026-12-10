@@ -173,3 +173,21 @@ export class AdapterError extends Error {
     this.name = "AdapterError";
   }
 }
+
+/**
+ * The message of an adapter refusal, or undefined for any other error. A refusal is an
+ * AdapterError, or an error named so or carrying a lower-case `code` (an adapter module may bundle
+ * its own copy of the class, so `instanceof` is not enough). System errors, whose codes are upper
+ * case (ECONNREFUSED) and whose messages can name hosts, are not refusals.
+ */
+export function refusalMessage(error: unknown): string | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  const code = (error as { code?: unknown }).code;
+  const refusal =
+    error instanceof AdapterError ||
+    error.name === "AdapterError" ||
+    (typeof code === "string" && /^[a-z][a-z0-9_.-]*$/.test(code));
+  return refusal ? error.message : undefined;
+}
