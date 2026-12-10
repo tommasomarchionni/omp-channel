@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-10
+
 ### Added
 
 - Subagents and background commands. A `jobs` report (`reports.jobs`, default true) tells the service
@@ -22,6 +24,11 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
   a refusal reaches the model with its reason in words; a service without updates is told in words,
   not as an error. New adapter method `update`, setting `service.paths.updates` and schema
   `update.schema.json` (docs/protocol.md section 7.3). Needs the `channel_update` tool of the service.
+
+### Fixed
+
+- A subagent session does not open the channel, so it never takes a message meant for the person's
+  session.
 
 ## [0.13.0] - 2026-12-03
 
