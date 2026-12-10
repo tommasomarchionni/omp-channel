@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AdapterError, type ChannelAdapter } from "./adapter.js";
+import { refusalMessage, type ChannelAdapter } from "./adapter.js";
 import type { ChannelConfig } from "./config.js";
 import { cleanAnswer, cleanReason, cleanUpdate } from "./redact.js";
 import type { SendUserMessageOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
@@ -268,8 +268,7 @@ export class Dispatcher {
         ...(notShown === undefined ? {} : { images: notShown }),
       };
     } catch (error) {
-      const detail =
-        error instanceof AdapterError ? error.message : `the request failed (${errorName(error)})`;
+      const detail = refusalMessage(error) ?? `the request failed (${errorName(error)})`;
       return { ok: false, reason: `the service did not accept the reply: ${detail}` };
     }
   }
@@ -309,8 +308,7 @@ export class Dispatcher {
       }
       return { ok: true };
     } catch (error) {
-      const detail =
-        error instanceof AdapterError ? error.message : `the request failed (${errorName(error)})`;
+      const detail = refusalMessage(error) ?? `the request failed (${errorName(error)})`;
       return { ok: false, reason: detail };
     }
   }
