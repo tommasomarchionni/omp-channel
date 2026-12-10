@@ -1,7 +1,6 @@
 import { type SetTimer, withTimeout } from "./context.js";
 import {
   buildJobs,
-  JOB_ID_PATTERN,
   JOB_TITLE_MAX_LENGTH,
   JOBS_MAX,
   type JobKind,
@@ -124,12 +123,6 @@ function titleOf(job: JobReading, kind: JobKind): string {
     : `${symbols.slice(0, JOB_TITLE_MAX_LENGTH - 1).join("")}…`;
 }
 
-/** An id the service accepts: the same for the same input, and the invalid characters replaced. */
-function safeId(id: string): string {
-  const clean = id.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 64);
-  return JOB_ID_PATTERN.test(clean) ? clean : "job";
-}
-
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 export interface JobReportsOptions {
@@ -161,6 +154,12 @@ export class JobReports {
   #reported = new Map<string, Known>();
   /** The last revision of each job: it never goes back, whatever the service accepted. */
   #revisions = new Map<string, Known>();
+  /**
+   * The id sent for each job of Oh My Pi. Its own id is never sent: Oh My Pi names a background
+   * command after its command line (`./scripts/deploy.sh` runs as `deploy`).
+   */
+  #ids = new Map<string, string>();
+  #nextId = 1;
   #first = true;
   #lastAt: number | undefined;
   #latest: (() => JobReading[] | undefined) | undefined;
@@ -208,21 +207,28 @@ export class JobReports {
     this.#arm(undefined);
     this.#reported = new Map();
     this.#revisions = new Map();
+    this.#ids = new Map();
     this.#first = true;
     this.#lastAt = undefined;
+  }
+
+  /** The id sent for a job: `job-` and a number, the same while Oh My Pi lists the job. */
+  #idOf(own: string): string {
+    let id = this.#ids.get(own);
+    if (id === undefined) {
+      id = `job-${this.#nextId}`;
+      this.#nextId += 1;
+      this.#ids.set(own, id);
+    }
+    return id;
   }
 
   /** The reports of the jobs of a reading, with their revisions. Running jobs come first. */
   #reports(readings: readonly JobReading[]): JobReport[] {
     const byAgent = new Map<string, string>();
     const ids = new Map<string, string>();
-    const used = new Set<string>();
     for (const job of readings) {
-      let id = safeId(job.id);
-      for (let n = 2; used.has(id); n += 1) {
-        id = `${safeId(job.id).slice(0, 58)}~${n}`;
-      }
-      used.add(id);
+      const id = this.#idOf(job.id);
       ids.set(job.id, id);
       if (job.agentId !== undefined) {
         byAgent.set(job.agentId, id);
@@ -277,6 +283,11 @@ export class JobReports {
         if (!open.has(id)) {
           map.delete(id);
         }
+      }
+    }
+    for (const [own, id] of [...this.#ids]) {
+      if (!open.has(id)) {
+        this.#ids.delete(own);
       }
     }
     this.#arm(listed.some((job) => job.state === "running") ? JOBS_HEARTBEAT_MS : undefined);

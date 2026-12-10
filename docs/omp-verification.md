@@ -50,19 +50,42 @@ and then `reply`). The `omp` process could reach loopback addresses only.
 
 This run is not part of `npm run omp:e2e`.
 
-## Jobs reports (not verified)
+## Jobs reports (08/12/2026, Oh My Pi 19.4.3, RPC mode)
 
-The `jobs` report (docs/protocol.md section 18) reads `getAsyncJobSnapshot()` of the extension
-context, a method of Oh My Pi 19.2.1 found in its source and types. It was **not** run in a live
-session: only unit tests with a fake context exist.
+The `omp` command 19.4.3 in RPC mode (`--offline --no-session --no-extensions --no-lsp -e
+dist/index.js`, plus a second extension that recorded the raw `getAsyncJobSnapshot()` and the
+`task:subagent:*` channels of `pi.events`), with a fresh home whose `models.yml` names one provider: a
+scripted endpoint on `127.0.0.1` that speaks the OpenAI chat completions stream. No real model was
+used. The endpoint asked for background `bash` calls (`async: true`; one ends with exit code 3) and
+one `task` subagent, which ran a foreground or a background `bash` of its own. An adapter module
+with `jobs` yielded the message and recorded every call.
 
-| Check                                                                      | Status       |
-| -------------------------------------------------------------------------- | ------------ |
-| `getAsyncJobSnapshot()` is present in the context of every mode (RPC, TUI) | not verified |
-| A `task` job appears in `running`, then `recent` with `completed`          | not verified |
-| A background `bash` job appears with its command only in `command`/`label` | not verified |
-| `endTime`, `ownerId` and `agentId` are set as the unit tests assume        | not verified |
-| A subagent session loads the extension and `ctx.agent.kind` is `sub` there | not verified |
+| Check                                                                      | Result                                                                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `getAsyncJobSnapshot()` is present in the context, RPC mode                | pass: `running`, `recent` and a `delivery` block                                                            |
+| A `task` job appears in `running`, then `recent` with `completed`          | pass: `label` and `agentId` are the name the model gave, `ownerId: "Main"`                                  |
+| A background `bash` job                                                    | its command is in `command` and `label`, **and its id is made from the command line** (see below)           |
+| Outcomes and `endTime`                                                     | pass: `completed` → `done`, exit code 3 → `failed`, `endTime` set                                           |
+| `intent` of a `bash` job                                                   | absent: the `bash` schema of 19.4.3 has no intent field, so the title is `command`                          |
+| The type of a subagent (`task`)                                            | not in the snapshot: only in `task:subagent:lifecycle` (`agent`) and in `ctx.agent.name` of its session     |
+| Jobs a subagent starts                                                     | not in the snapshot of the top-level session (they are in the subagent's own, with its `ownerId`)           |
+| A subagent session loads the extension and `ctx.agent.kind` is `sub` there | pass: it sends no jobs report                                                                               |
+| Reports                                                                    | pass: the first one empty, then changes held to one every 5 seconds, then the ended jobs once, then nothing |
+
+**Job ids.** Oh My Pi 19.4.3 names a background command after its command line:
+`./scripts/deploy-customer-acme.sh --dry-run` ran as `deploy-customer`, `sleep 4; exit 3` as
+`sleep-2`. Its id is therefore text of the command, and is never sent: each job gets an id of
+omp-channel (`job-1`, `job-2`…), kept while Oh My Pi lists the job. Seen in a second run with the
+same scripted calls: ids `job-1` to `job-4`, no word of the commands in the reports.
+
+**Defect seen in the same runs.** A subagent session also called `start` and opened a second
+`receive` loop on the same adapter module (one object per process), and it had the `reply` tool. A
+message queued while the subagent worked was taken by the subagent's loop, and the subagent answered
+it. Fixed afterwards (docs/protocol.md, "Subagent sessions"); the fix is covered by unit tests and was
+not run again in a live session.
+
+Not run: a real model, the terminal interface, the HTTP transport, a background `eval`, a cancelled
+job.
 
 ## How to run the check
 

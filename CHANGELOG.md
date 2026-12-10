@@ -13,7 +13,9 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
   complete list, sent at the start of the session, on changes (at most every 5 seconds) and every 30
   seconds while a job runs. New optional adapter method `jobs`, setting `service.paths.jobs`,
   `accepts: ["jobs"]` in `start`, the feature `jobs` in the `x-omp-channel-accepts` header and schema
-  `jobs.schema.json` (docs/protocol.md section 18). Not yet checked in a live Oh My Pi session.
+  `jobs.schema.json` (docs/protocol.md section 18). Checked in a live Oh My Pi 19.4.3 session with a
+  scripted model (docs/omp-verification.md). A job is sent with an id of omp-channel (`job-1`,
+  `job-2`…), never with Oh My Pi's own: Oh My Pi names a background command after its command line.
 - Short updates while the agent works. A new `update` tool sends one or two sentences to the person
   (at most 280 characters, as a message of its own kind and not the start of the answer). The service
   decides on the limits (6 for a message, one every 30 seconds, no repeat, none after the reply) and

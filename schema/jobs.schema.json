@@ -24,7 +24,7 @@
         "required": ["jobId", "kind", "title", "state", "startedAt", "revision"],
         "properties": {
           "jobId": {
-            "description": "The agent's own id of the job: opaque, the same on every report about it.",
+            "description": "An opaque id given by omp-channel (never Oh My Pi's own, which holds words of the command): the same on every report about the job.",
             "type": "string",
             "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
           },
