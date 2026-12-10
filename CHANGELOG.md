@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-10
+
 ### Added
 
 - Messages between agents, for an adapter module with the new `peer` method: the `peer_list`,
