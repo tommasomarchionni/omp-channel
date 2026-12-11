@@ -55,7 +55,8 @@ export type PeerRequest =
       readonly clientId: string;
       readonly inReplyTo?: string;
     }
-  | { readonly action: "read"; readonly messageId?: string };
+  | { readonly action: "read"; readonly messageId?: string }
+  | { readonly action: "status"; readonly to: string };
 
 /**
  * A request for the content of an attachment (docs/protocol.md, section 3.7). The ids are those of

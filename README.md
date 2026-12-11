@@ -61,7 +61,7 @@ and the model; omp-channel is the link between them.
    Pi summarizes the older part of the session between two runs, never inside one, and the service
    receives the outcome with the numbers before and after and the summary (sections 3.6 and 14).
 6. With an adapter module that has the peer calls, the agent can exchange messages with other agents:
-   the `peer_list`, `peer_send` and `peer_read` tools, and a `peer_notice` that says one has arrived
+   the `peer_list`, `peer_send`, `peer_read` and `peer_status` tools, and a `peer_notice` that says one has arrived
    (docs/protocol.md, sections 3.8 and 19).
 7. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
    twice when the extension restarts. Details are in [docs/protocol.md](docs/protocol.md).

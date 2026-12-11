@@ -525,7 +525,7 @@ context reports (section 13) carry the window and the model whenever they change
 **Subagent sessions.** Oh My Pi loads the extension in every subagent session too, and they share
 the adapter of the process. A subagent session (the agent of its context has kind `sub`) opens
 nothing: no `start`, no `receive`, no context report, none of the channel tools (`reply`, `update`,
-`attachment`, `peer_list`, `peer_send`, `peer_read`), no `working` or `free` status, and no console message reaches it. Only the top-level
+`attachment`, `peer_list`, `peer_send`, `peer_read`, `peer_status`), no `working` or `free` status, and no console message reaches it. Only the top-level
 session receives and answers the console. The built-in `ask` tool stays blocked there too, with a
 reason that does not send the subagent to a `reply` tool it does not have.
 
@@ -1297,13 +1297,14 @@ A service may let agents write to each other. omp-channel offers it only with a 
 has the `peer` method, and while `peers.enabled` is not `false`. The HTTP transport has no peer
 calls.
 
-The model then has three tools, in the top-level session only. Each one calls `peer`:
+The model then has four tools, in the top-level session only. Each one calls `peer`:
 
 ```ts
 type PeerRequest =
   | { action: "list" } // peer_list
   | { action: "send"; to: string; text: string; clientId: string; inReplyTo?: string } // peer_send
-  | { action: "read"; messageId?: string }; // peer_read
+  | { action: "read"; messageId?: string } // peer_read
+  | { action: "status"; to: string }; // peer_status
 ```
 
 | Field       | Rule                                                                        |
