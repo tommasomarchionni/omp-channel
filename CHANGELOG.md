@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
 ### Added
 
 - The `peer_status` tool: what another agent is doing, read-only, when the service lets this one see
