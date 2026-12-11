@@ -114,7 +114,7 @@ export interface ChannelExtensionOptions {
  * - `compact` requests of the service, run between two runs, and their outcomes;
  * - the `attachment` tool, when the adapter can fetch attachments: the model reads a file a message
  *   carries, written to a private folder that is removed with the conversation and the session;
- * - the `peer_list`, `peer_send` and `peer_read` tools, when the adapter has the peer calls: the
+ * - the `peer_list`, `peer_send`, `peer_read` and `peer_status` tools, when the adapter has the peer calls: the
  *   model exchanges messages with other agents, and `peer_notice` events tell it one has arrived;
  * - the adapter receive loop, when an adapter is given, after its `start` hook when it has one.
  *

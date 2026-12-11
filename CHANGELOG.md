@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- The `peer_status` tool: what another agent is doing, read-only, when the service lets this one see
+  it. It calls `peer` with `{ action: "status", to }`; an adapter module that does not know the
+  action refuses it like any other call (docs/protocol.md section 19).
+
 ## [0.16.0] - 2026-12-10
 
 ### Changed

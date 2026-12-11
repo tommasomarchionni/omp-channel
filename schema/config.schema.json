@@ -265,7 +265,7 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "description": "Offer the peer_list, peer_send and peer_read tools and take peer notices. false: neither.",
+          "description": "Offer the peer_list, peer_send, peer_read and peer_status tools and take peer notices. false: neither.",
           "type": "boolean",
           "default": true
         }

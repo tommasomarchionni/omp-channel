@@ -23,7 +23,7 @@ import { segmentsOf } from "../src/turn.js";
 import { fakePi, resultText } from "./helpers.js";
 
 const NOTICE = { type: "peer_notice", messageId: "pm_1", fromAgent: "agt_2" } as const;
-const NAMES = ["peer_list", "peer_send", "peer_read"];
+const NAMES = ["peer_list", "peer_send", "peer_read", "peer_status"];
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -189,10 +189,12 @@ describe("peers in the session", () => {
       await call("peer_list", {});
       await call("peer_send", { to: "agt_2", text: "hi", clientId: "c1", inReplyTo: "pm_1" });
       const read = await call("peer_read", { messageId: "pm_1" });
+      await call("peer_status", { to: "agt_2", instanceSecret: "forged" });
       assert.deepEqual(requests, [
         { action: "list" },
         { action: "send", to: "agt_2", text: "hi", clientId: "c1", inReplyTo: "pm_1" },
         { action: "read", messageId: "pm_1" },
+        { action: "status", to: "agt_2" },
       ]);
       assert.ok(read.startsWith(`${PEER_RESULT_NOTE}\n`));
       assert.equal(read.includes("<"), false);
@@ -224,6 +226,7 @@ describe("runPeerTool", () => {
     ]) {
       assert.match(await runPeerTool(adapter, "peer_send", params, undefined), /was not run/);
     }
+    assert.match(await runPeerTool(adapter, "peer_status", {}, undefined), /was not run/);
     assert.equal(requests.length, 0);
     await runPeerTool(adapter, "peer_read", { instanceSecret: "forged" }, undefined);
     assert.deepEqual(requests, [{ action: "read" }]);
