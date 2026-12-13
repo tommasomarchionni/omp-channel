@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-13
+
 ### Changed
 
 - The `update` tool no longer promises one update every 30 seconds and 6 for each message: the
