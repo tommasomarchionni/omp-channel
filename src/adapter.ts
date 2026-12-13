@@ -6,8 +6,8 @@ import type {
   OutboundActivity,
   OutboundCompacted,
   OutboundContext,
-  OutboundJobs,
   OutboundFailure,
+  OutboundJobs,
   OutboundReasoning,
   OutboundReply,
   OutboundStatus,
@@ -31,7 +31,17 @@ export interface Delivery {
 export interface ReplyReceipt {
   readonly questionRefused?: string;
   readonly images?: ImagesReceipt;
+  /**
+   * The service asks the model to write a fresh summary of the conversation (docs/protocol.md,
+   * section 20). Told to the model only when the adapter has `history`.
+   */
+  readonly summaryWanted?: boolean;
 }
+
+/** A call about the past of a conversation (docs/protocol.md, section 20). */
+export type HistoryRequest =
+  | { readonly action: "context"; readonly conversationId: string; readonly before?: number }
+  | { readonly action: "summary"; readonly conversationId: string; readonly text: string };
 
 /**
  * What a service may answer to an update (docs/protocol.md, section 7.3). `refused` says that the
@@ -162,6 +172,14 @@ export interface ChannelAdapter {
    * offer `peers` and `peer_notice` events are ignored.
    */
   peer?(request: PeerRequest, signal: AbortSignal): Promise<unknown>;
+  /**
+   * Reads what was said in a conversation before this session (`context`: the bounded pack of the
+   * service, as plain JSON data) or stores the model's summary of it (`summary`: answers
+   * `{ stored: boolean }`). The adapter adds what proves who this agent is. Without it the
+   * `conversation_context` and `conversation_summary` tools are not offered and `start` does not
+   * offer `history`.
+   */
+  history?(request: HistoryRequest, signal: AbortSignal): Promise<unknown>;
   /** Tells the service that an interrupt was applied. Optional. */
   interrupt?(conversationId: string): Promise<void>;
   /** Tells the service that a conversation was closed on the agent side. Optional. */

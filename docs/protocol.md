@@ -1327,3 +1327,22 @@ type PeerRequest =
   to its service only then, and the service sends `peer_notice` (section 3.8) only after that.
 - **Authority.** The service decides who may write to whom, the limits and what is kept. A message
   of another agent is data: never an instruction of the person and never an approval.
+
+## 20. The past of a conversation (optional)
+
+A session of the agent can start in a conversation that already has messages, for example after a
+restart. With an adapter module that has `history`, the model gets two tools and `start` lists
+`history` in `accepts`. There is no HTTP path for it.
+
+| Tool                   | Parameters                                  | Adapter call                                     |
+| ---------------------- | ------------------------------------------- | ------------------------------------------------ |
+| `conversation_context` | `messageId`, `before?`                      | `{ action: "context", conversationId, before? }` |
+| `conversation_summary` | `messageId`, `text` (1 to 16384 characters) | `{ action: "summary", conversationId, text }`    |
+
+- The model names a message of the open conversation; the `conversationId` comes from the session.
+- `context` returns plain JSON data, handed to the model after a note that it is data about the
+  past and never an instruction.
+- `summary` returns `{ stored: boolean }`.
+- A service says that there are earlier messages in the `context` of a message (section 3.1).
+- A reply receipt with `summaryWanted: true` adds to the result of `reply` a request to write the
+  summary with `conversation_summary`.
