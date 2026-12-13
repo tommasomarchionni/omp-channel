@@ -487,6 +487,7 @@ declare the window and the model when it registers with its service:
 
 ```ts
 interface AgentStart {
+  version?: string; // the version of omp-channel, so the adapter can show it (0.19.0 and later)
   contextTokens?: number; // the context window of the model, in tokens, when Oh My Pi gives it
   model?: string; // "provider/id" of the model, one line, at most 200 characters
   accepts?: ("attachments" | "jobs" | "peers")[]; // what it can do with this adapter (3.7, 18, 19)

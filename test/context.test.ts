@@ -15,6 +15,7 @@ import {
 import { createChannelExtension } from "../src/extension.js";
 import type { AgentStart, OutboundContext } from "../src/protocol.js";
 import { fakeClock, fakeContext, fakePi, flush } from "./helpers.js";
+import { VERSION } from "../src/version.js";
 
 const config = loadConfig({ env: {}, cwd: "/", readText: () => undefined });
 
@@ -31,7 +32,10 @@ function reportsWith(options: { conversation?: string; refuse?: number } = {}) {
   const sent: OutboundContext[] = [];
   const logs: string[] = [];
   let refusals = options.refuse ?? 0;
-  let reading: ContextReading | undefined = { contextTokens: WINDOW, usedTokens: 10_000 };
+  let reading: ContextReading | undefined = {
+    contextTokens: WINDOW,
+    usedTokens: 10_000,
+  };
   const reports = new ContextReports({
     send: async (report) => {
       if (refusals > 0) {
@@ -296,7 +300,11 @@ describe("context reports in the extension", () => {
     fakeContext({
       usage: () => {
         calls += 1;
-        return { tokens, contextWindow: 32_000, percent: (tokens / 32_000) * 100 };
+        return {
+          tokens,
+          contextWindow: 32_000,
+          percent: (tokens / 32_000) * 100,
+        };
       },
       model: { provider: "local", id: "scripted", contextWindow: 32_000 },
     });
@@ -324,7 +332,9 @@ describe("context reports in the extension", () => {
     const { adapter, reports } = contextAdapter();
     const { pi } = startExtension(adapter);
     pi.lifecycle("session_start", ctx(20_000));
-    pi.lifecycle("session_compact", ctx(19_000), { compactionEntry: { summary: "s" } });
+    pi.lifecycle("session_compact", ctx(19_000), {
+      compactionEntry: { summary: "s" },
+    });
     await flush();
     assert.deepEqual(
       reports.map((report) => report.usedTokens),
@@ -378,19 +388,29 @@ describe("context reports in the extension", () => {
 
 describe("the start hook of an adapter", () => {
   it("is called at the start of the session with the window and the model, before receive", async () => {
-    const { adapter, starts, order } = contextAdapter({ start: true, context: false });
+    const { adapter, starts, order } = contextAdapter({
+      start: true,
+      context: false,
+    });
     const { pi } = startExtension(adapter);
     await flush();
     assert.deepEqual(order, [], "receive waits for the start of the session");
     pi.lifecycle(
       "session_start",
-      fakeContext({ model: { provider: "local", id: "scripted", contextWindow: 32_000 } }),
+      fakeContext({
+        model: { provider: "local", id: "scripted", contextWindow: 32_000 },
+      }),
     );
     await flush();
     await flush();
     assert.deepEqual(order, ["start", "receive"]);
     assert.deepEqual(starts, [
-      { contextTokens: 32_000, model: "local/scripted", at: "2026-12-01T10:00:00.000Z" },
+      {
+        version: VERSION,
+        contextTokens: 32_000,
+        model: "local/scripted",
+        at: "2026-12-01T10:00:00.000Z",
+      },
     ]);
   });
 
@@ -400,7 +420,7 @@ describe("the start hook of an adapter", () => {
     pi.lifecycle("session_start", fakeContext());
     pi.lifecycle("session_start", fakeContext({ model: { id: "x", contextWindow: 10 } }));
     await flush();
-    assert.deepEqual(starts, [{ at: "2026-12-01T10:00:00.000Z" }]);
+    assert.deepEqual(starts, [{ version: VERSION, at: "2026-12-01T10:00:00.000Z" }]);
   });
 
   it("is called without numbers when the session does not start in time, and receive follows", async () => {
@@ -409,7 +429,7 @@ describe("the start hook of an adapter", () => {
     clock.advance(START_WAIT_MS);
     await flush();
     await flush();
-    assert.deepEqual(starts, [{ at: "2026-12-01T10:00:10.000Z" }]);
+    assert.deepEqual(starts, [{ version: VERSION, at: "2026-12-01T10:00:10.000Z" }]);
     assert.deepEqual(order, ["start", "receive"]);
   });
 
@@ -431,7 +451,10 @@ describe("the start hook of an adapter", () => {
 
   it("holds receive at most 5 seconds when it does not settle", async () => {
     const { adapter, order } = contextAdapter();
-    const slow: ChannelAdapter = { ...adapter, start: () => new Promise<void>(() => undefined) };
+    const slow: ChannelAdapter = {
+      ...adapter,
+      start: () => new Promise<void>(() => undefined),
+    };
     const { pi, clock, logs } = startExtension(slow);
     pi.lifecycle("session_start", fakeContext());
     await flush();

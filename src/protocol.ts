@@ -371,6 +371,8 @@ export interface OutboundContext {
 
 /** The window and the model when the agent starts, as the `start` hook of an adapter gets them. */
 export interface AgentStart {
+  /** The version of omp-channel, so the adapter can show it to the person. Since 0.19.0. */
+  readonly version?: string;
   readonly contextTokens?: number;
   readonly model?: string;
   /**
