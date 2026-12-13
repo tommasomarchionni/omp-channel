@@ -78,7 +78,7 @@ describe("update tool", () => {
     };
     assert.deepEqual(schema.required, ["messageId", "text"]);
     assert.equal(schema.additionalProperties, false);
-    for (const word of ["280", "30 seconds", "6", "bold", "inline code", "reply", "question"]) {
+    for (const word of ["280", "Each one is shown", "bold", "inline code", "reply", "question"]) {
       assert.ok(tool.description.includes(word), `description names ${word}`);
     }
   });
