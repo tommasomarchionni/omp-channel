@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { ConfigError } from "../src/config.js";
 import { loadAdapterModule } from "../src/module-adapter.js";
 

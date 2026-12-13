@@ -86,7 +86,7 @@ export interface MessageAttachment {
 }
 
 /** The features of omp-channel that an adapter may declare to its service (`AgentStart.accepts`). */
-export type AcceptedFeature = "attachments" | "jobs" | "peers";
+export type AcceptedFeature = "attachments" | "history" | "jobs" | "peers";
 
 export type Attribution = "user" | "agent";
 export type AgentStatus = "working" | "free";
@@ -377,7 +377,8 @@ export interface AgentStart {
    * What this omp-channel can do with the adapter, so the adapter declares it to its service:
    * `attachments` when the model can read attachments through the adapter (it has `attachment`
    * and `attachments.enabled` is not false), `jobs` when the adapter takes job reports (it has
-   * `jobs` and `reports.jobs` is not false). Absent: nothing more than version 0.12.0.
+   * `jobs` and `reports.jobs` is not false), `history` when the model can read the past of a
+   * conversation and summarize it (it has `history`). Absent: nothing more than version 0.12.0.
    */
   readonly accepts?: readonly AcceptedFeature[];
   readonly at: string;

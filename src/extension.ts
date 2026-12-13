@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { ActivityReports } from "./activity.js";
+import type { ChannelAdapter, Delivery } from "./adapter.js";
 import { ATTACHMENT_DESCRIPTION, AttachmentReader } from "./attachment-tool.js";
 import { AttachmentStore } from "./attachments.js";
 import {
@@ -14,6 +15,7 @@ import {
   type CompactSession,
   NO_COMPACT_REASON,
 } from "./compact.js";
+import type { ChannelConfig } from "./config.js";
 import {
   agentStart,
   ContextReports,
@@ -24,36 +26,35 @@ import {
   START_WAIT_MS,
   withTimeout,
 } from "./context.js";
-import { DraftReports } from "./drafts.js";
-import { JobReports, readJobs } from "./jobs.js";
-import { PEER_TOOLS, runPeerTool } from "./peer-tool.js";
-import { ReasoningReports } from "./reasoning.js";
-import { Timeline } from "./timeline.js";
-import type { ChannelAdapter, Delivery } from "./adapter.js";
-import type { ChannelConfig } from "./config.js";
 import {
   ACKNOWLEDGED_OUTCOMES,
   CLOSED_REASON,
   Dispatcher,
-  SWITCHED_REASON,
   type ReplyResult,
-  type UpdateResult,
   type SessionPort,
+  SWITCHED_REASON,
+  type UpdateResult,
 } from "./dispatcher.js";
+import { DraftReports } from "./drafts.js";
+import { HISTORY_TOOLS, runHistoryTool, SUMMARY_WANTED_NOTE } from "./history-tool.js";
 import { type LoadedImages, loadReplyImages, NO_IMAGES } from "./images.js";
+import { JobReports, readJobs } from "./jobs.js";
+import { PEER_TOOLS, runPeerTool } from "./peer-tool.js";
 import {
   ATTACHMENT_TOOL_NAME,
   IMAGE_MAX_ALT_LENGTH,
   IMAGE_MAX_BYTES,
-  QUESTION_MAX_OPTION_LENGTH,
-  QUESTION_MAX_OPTIONS,
-  QUESTION_MAX_TEXT_LENGTH,
   parseMcpNotification,
   parseReplyInput,
   parseUpdateInput,
-  UPDATE_MAX_LENGTH,
+  QUESTION_MAX_OPTION_LENGTH,
+  QUESTION_MAX_OPTIONS,
+  QUESTION_MAX_TEXT_LENGTH,
   REPLY_MAX_IMAGES,
+  UPDATE_MAX_LENGTH,
 } from "./protocol.js";
+import { ReasoningReports } from "./reasoning.js";
+import { Timeline } from "./timeline.js";
 import { jsonSchemaParameters } from "./tool-schema.js";
 import { segmentsOf } from "./turn.js";
 
@@ -116,6 +117,8 @@ export interface ChannelExtensionOptions {
  *   carries, written to a private folder that is removed with the conversation and the session;
  * - the `peer_list`, `peer_send`, `peer_read` and `peer_status` tools, when the adapter has the peer calls: the
  *   model exchanges messages with other agents, and `peer_notice` events tell it one has arrived;
+ * - the `conversation_context` and `conversation_summary` tools, when the adapter has `history`: a
+ *   new session reads what was said before it and writes what a later one should know;
  * - the adapter receive loop, when an adapter is given, after its `start` hook when it has one.
  *
  * The channel tools and the receive loop belong to the top-level session only: at the start of the
@@ -139,6 +142,8 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     void store?.sweep();
     // The peer tools are offered only when the transport has the peer calls.
     const peers = config.peers.enabled && adapter?.peer !== undefined;
+    // The past of a conversation is offered only when the transport can give it.
+    const history = adapter?.history !== undefined;
 
     const session: SessionPort = {
       send: (content, sendOptions) => pi.sendUserMessage(content, sendOptions),
@@ -422,6 +427,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
               ...(readable ? (["attachments"] as const) : []),
               ...(reportsJobs ? (["jobs"] as const) : []),
               ...(peers ? (["peers"] as const) : []),
+              ...(history ? (["history"] as const) : []),
             ]),
           ),
         ),
@@ -511,7 +517,12 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
               })
             : NO_IMAGES;
           const result = await dispatcher.reply(messageId, text, question, loaded.images);
-          return textResult(replyResultText(result, loaded));
+          const sent = replyResultText(result, loaded);
+          return textResult(
+            history && result.ok && result.summaryWanted === true
+              ? `${sent} ${SUMMARY_WANTED_NOTE}`
+              : sent,
+          );
         },
       });
 
@@ -571,6 +582,22 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
             };
           },
         });
+      }
+
+      if (history && adapter !== undefined) {
+        for (const tool of HISTORY_TOOLS) {
+          pi.registerTool({
+            name: tool.name,
+            label: tool.label,
+            loadMode: "essential",
+            description: tool.description,
+            parameters: jsonSchemaParameters(tool.parameters),
+            async execute(_toolCallId, params, signal): Promise<AgentToolResult> {
+              const find = (id: string) => dispatcher.openConversationOf(id);
+              return textResult(await runHistoryTool(adapter, find, tool.name, params, signal));
+            },
+          });
+        }
       }
 
       if (peers && adapter !== undefined) {

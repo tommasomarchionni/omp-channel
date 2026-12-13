@@ -1,37 +1,66 @@
 import { readFileSync } from "node:fs";
-import { ConfigError, type ReadText, loadConfig } from "./config.js";
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { ConfigError, loadConfig, type ReadText } from "./config.js";
 import { createChannelExtension } from "./extension.js";
 import { createHttpAdapter } from "./http-adapter.js";
 import { loadAdapterModule } from "./module-adapter.js";
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 
 export {
+  AdapterError,
   type AttachmentRequest,
   type ChannelAdapter,
   type Delivery,
+  isChannelAdapter,
   type PeerRequest,
   type ReplyReceipt,
   type UpdateReceipt,
-  AdapterError,
-  isChannelAdapter,
 } from "./adapter.js";
+export { AttachmentStore, type AttachmentStoreOptions } from "./attachments.js";
 export { type ChannelConfig, ConfigError, loadConfig, parseServiceUrl } from "./config.js";
 export { createChannelExtension, REPLY_TOOL_NAME } from "./extension.js";
-export { AttachmentStore, type AttachmentStoreOptions } from "./attachments.js";
 export { createHttpAdapter } from "./http-adapter.js";
 export {
   type AcceptedFeature,
+  type ActivityState,
+  type AgentStart,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_COUNT,
   ATTACHMENT_MAX_NAME_LENGTH,
   ATTACHMENT_MEDIA_TYPES,
   ATTACHMENT_TOOL_NAME,
   type AttachmentMediaType,
-  type MessageAttachment,
+  COMPACT_MAX_INSTRUCTIONS_LENGTH,
+  COMPACT_SUMMARY_MAX_LENGTH,
+  type CompactEvent,
+  type CompactFailureCode,
+  type CompactOutcome,
   DEFAULT_LIMITS,
-  MCP_NOTIFICATION_METHOD,
-  PROTOCOL_VERSION,
+  type DraftReport,
   formatForSession,
+  IMAGE_MAX_ALT_LENGTH,
+  IMAGE_MAX_BYTES,
+  type ImageMediaType,
+  type ImageRefusal,
+  type ImagesReceipt,
+  type InboundEvent,
+  JOB_TITLE_MAX_LENGTH,
+  JOBS_MAX,
+  type JobKind,
+  type JobReport,
+  type JobState,
+  MCP_NOTIFICATION_METHOD,
+  type MessageAttachment,
+  type MessageEvent,
+  type OutboundActivity,
+  type OutboundCompacted,
+  type OutboundContext,
+  type OutboundJobs,
+  type OutboundReasoning,
+  type OutboundReply,
+  type OutboundStatus,
+  type OutboundUpdate,
+  type PeerNoticeEvent,
+  PROTOCOL_VERSION,
   parseInboundEvent,
   parseMcpNotification,
   parseQuestion,
@@ -39,38 +68,9 @@ export {
   QUESTION_MAX_OPTION_LENGTH,
   QUESTION_MAX_OPTIONS,
   QUESTION_MAX_TEXT_LENGTH,
-  type InboundEvent,
-  type MessageEvent,
-  type PeerNoticeEvent,
-  IMAGE_MAX_ALT_LENGTH,
-  IMAGE_MAX_BYTES,
   REPLY_MAX_IMAGES,
-  type ActivityState,
-  type AgentStart,
-  COMPACT_MAX_INSTRUCTIONS_LENGTH,
-  COMPACT_SUMMARY_MAX_LENGTH,
-  type CompactEvent,
-  type CompactFailureCode,
-  type CompactOutcome,
-  type DraftReport,
-  type ImageMediaType,
-  type ImageRefusal,
-  type ImagesReceipt,
   type ReplyImage,
-  type OutboundActivity,
-  type OutboundUpdate,
-  type OutboundCompacted,
-  type OutboundContext,
-  type OutboundJobs,
-  type JobKind,
-  type JobReport,
-  type JobState,
-  JOB_TITLE_MAX_LENGTH,
-  JOBS_MAX,
-  type OutboundReasoning,
-  type OutboundReply,
   type ReplyQuestion,
-  type OutboundStatus,
 } from "./protocol.js";
 
 const readText: ReadText = (path) => {

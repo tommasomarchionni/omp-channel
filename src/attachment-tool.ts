@@ -5,7 +5,7 @@
  * content is checked and written by AttachmentStore.
  */
 import { readFile } from "node:fs/promises";
-import { refusalMessage, type ChannelAdapter } from "./adapter.js";
+import { type ChannelAdapter, refusalMessage } from "./adapter.js";
 import { type AttachmentStore, contentProblem, type SavedAttachment } from "./attachments.js";
 import { IMAGE_MAX_BYTES, type MessageAttachment, type ParseResult } from "./protocol.js";
 

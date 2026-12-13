@@ -1,28 +1,28 @@
 import { randomUUID } from "node:crypto";
-import { refusalMessage, type ChannelAdapter } from "./adapter.js";
-import type { ChannelConfig } from "./config.js";
-import { cleanAnswer, cleanReason, cleanUpdate } from "./redact.js";
 import type { SendUserMessageOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import { type ChannelAdapter, refusalMessage } from "./adapter.js";
+import type { ChannelConfig } from "./config.js";
 import {
   type AgentStatus,
   buildFailure,
-  type CompactEvent,
   buildReply,
   buildStatus,
   buildUpdate,
-  UPDATE_MAX_LENGTH,
+  type CompactEvent,
   formatForSession,
   formatPeerNotice,
-  type InboundEvent,
   type ImageRefusal,
+  type InboundEvent,
   type MessageAttachment,
   type MessageEvent,
   type ParseResult,
-  parseImagesReceipt,
   type PeerNoticeEvent,
+  parseImagesReceipt,
   type ReplyImage,
   type ReplyQuestion,
+  UPDATE_MAX_LENGTH,
 } from "./protocol.js";
+import { cleanAnswer, cleanReason, cleanUpdate } from "./redact.js";
 import { inboundIds, NO_REPLY_REASON, type Segment } from "./turn.js";
 
 /** What happened to an inbound event. The outcomes marked as acknowledged may be acked. */
@@ -81,7 +81,7 @@ export interface DispatcherOptions {
  * every image of the reply was shown.
  */
 export type ReplyResult =
-  | { ok: true; questionRefused?: string; images?: ImagesNotShown }
+  | { ok: true; questionRefused?: string; images?: ImagesNotShown; summaryWanted?: true }
   | { ok: false; reason: string };
 
 /** The images of a reply that the service did not show. */
@@ -229,6 +229,12 @@ export class Dispatcher {
     return { ok: true, value: { conversationId, attachment } };
   }
 
+  /** The conversation of a message of this session, while it is the open one. */
+  openConversationOf(messageId: string): string | undefined {
+    const conversationId = this.#conversationOf.get(messageId);
+    return conversationId === this.#active ? conversationId : undefined;
+  }
+
   /** True when a reply to this message can be handed to an adapter. */
   canReply(messageId: string): boolean {
     return this.#conversationOf.get(messageId) !== undefined && this.#options.adapter !== undefined;
@@ -270,6 +276,7 @@ export class Dispatcher {
         ok: true,
         ...(refused === undefined ? {} : { questionRefused: refused }),
         ...(notShown === undefined ? {} : { images: notShown }),
+        ...(receipt?.summaryWanted === true ? { summaryWanted: true as const } : {}),
       };
     } catch (error) {
       const detail = refusalMessage(error) ?? `the request failed (${errorName(error)})`;

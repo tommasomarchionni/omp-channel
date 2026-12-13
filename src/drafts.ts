@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { buildDraft, type DraftReport, MAX_DRAFT_PER_REPORT, messageIdsIn } from "./protocol.js";
-import { cleanReasoning } from "./redact.js";
 import { lastWholeSymbol, splitSymbols, takePiece, within } from "./reasoning.js";
+import { cleanReasoning } from "./redact.js";
 import { ReplyArgumentsReader } from "./reply-arguments.js";
 import { textsOf } from "./turn.js";
 

@@ -63,7 +63,10 @@ and the model; omp-channel is the link between them.
 6. With an adapter module that has the peer calls, the agent can exchange messages with other agents:
    the `peer_list`, `peer_send`, `peer_read` and `peer_status` tools, and a `peer_notice` that says one has arrived
    (docs/protocol.md, sections 3.8 and 19).
-7. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
+7. With an adapter module that has `history`, a new session reads what was said before it with
+   `conversation_context`, and `conversation_summary` keeps a summary for the next one
+   (docs/protocol.md, section 20).
+8. Delivery is at least once with acknowledgements, so a message is neither lost nor handled
    twice when the extension restarts. Details are in [docs/protocol.md](docs/protocol.md).
 
 One conversation is open at a time per agent session. A message for another conversation waits
