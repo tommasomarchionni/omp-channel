@@ -6,8 +6,8 @@ import type { ChannelAdapter } from "../src/adapter.js";
 import { loadConfig } from "../src/config.js";
 import {
   CONTEXT_INTERVAL_MS,
-  type ContextReading,
   ContextReports,
+  type ContextReading,
   readContext,
   START_TIMEOUT_MS,
   START_WAIT_MS,

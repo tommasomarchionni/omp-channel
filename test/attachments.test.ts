@@ -6,8 +6,8 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -22,10 +22,10 @@ import { AttachmentStore, contentProblem, FILE_EXISTS, FOLDER_UNSAFE } from "../
 import { type ChannelConfig, loadConfig } from "../src/config.js";
 import { createChannelExtension } from "../src/extension.js";
 import {
-  type AgentStart,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MAX_COUNT,
   ATTACHMENT_TOOL_NAME,
+  type AgentStart,
   formatForSession,
   type MessageAttachment,
   type MessageEvent,

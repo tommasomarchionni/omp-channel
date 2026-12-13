@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { MCP_NOTIFICATION_METHOD, parseMcpNotification } from "../src/protocol.js";
 
 const serverPath = fileURLToPath(new URL("../examples/mcp-server/server.mjs", import.meta.url));

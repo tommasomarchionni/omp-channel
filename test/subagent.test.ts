@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import type { ChannelAdapter } from "../src/adapter.js";
 import { loadConfig } from "../src/config.js";
 import { createChannelExtension, REPLY_TOOL_NAME } from "../src/extension.js";
 import type { AgentStart, OutboundStatus } from "../src/protocol.js";
 import { fakeClock, fakeContext, fakePi, flush } from "./helpers.js";
+import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 
 const config = loadConfig({ env: {}, cwd: "/", readText: () => undefined });
 

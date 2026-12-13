@@ -1,6 +1,6 @@
-import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type ChannelAdapter, isChannelAdapter } from "./adapter.js";
+import { resolve } from "node:path";
+import { isChannelAdapter, type ChannelAdapter } from "./adapter.js";
 import { ConfigError } from "./config.js";
 
 /** Loads a ChannelAdapter from a JavaScript module (default export, or named `adapter`). */

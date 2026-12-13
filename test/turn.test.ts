@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { formatForSession, type MessageEvent } from "../src/protocol.js";
-import { INCOMPLETE_REASON, STOPPED_REASON, segmentsOf } from "../src/turn.js";
+import { INCOMPLETE_REASON, segmentsOf, STOPPED_REASON } from "../src/turn.js";
 
 const message = (messageId: string, text = "hello"): MessageEvent => ({
   type: "message",

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { AdapterError, type ChannelAdapter, type ReplyReceipt } from "../src/adapter.js";
+import { type ChannelAdapter, AdapterError, type ReplyReceipt } from "../src/adapter.js";
 import { type ChannelConfig, loadConfig } from "../src/config.js";
 import { createChannelExtension, REPLY_TOOL_NAME } from "../src/extension.js";
 import { loadAdapterModule } from "../src/module-adapter.js";
