@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-13
+
+### Added
+
+- The `conversation_context` and `conversation_summary` tools, for an adapter module with the new
+  `history` method: a new session reads what was said before it and keeps a summary for the next
+  one. A reply receipt with `summaryWanted` asks the model for the summary (docs/protocol.md
+  section 20).
+
 ## [0.17.0] - 2026-12-11
 
 ### Added
