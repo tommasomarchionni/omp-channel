@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-13
+
 ### Added
 
 - The `start` hook of an adapter gets `version`, the version of omp-channel, so an adapter can
