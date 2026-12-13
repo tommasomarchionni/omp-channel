@@ -6,6 +6,7 @@ import {
   type OutboundContext,
 } from "./protocol.js";
 import { cleanName } from "./redact.js";
+import { VERSION } from "./version.js";
 
 /** A report is sent at most this often, unless the window or the model changes. */
 export const CONTEXT_INTERVAL_MS = 15_000;
@@ -81,6 +82,7 @@ export function agentStart(
   const window = model?.contextWindow;
   const name = modelName(model);
   return {
+    version: VERSION,
     ...(typeof window === "number" && Number.isFinite(window) && window > 0
       ? { contextTokens: Math.round(window) }
       : {}),
