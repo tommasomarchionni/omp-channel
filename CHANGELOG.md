@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Changed
+
+- A compaction summary is cut at 15000 characters, not 8000.
+
 ## [0.19.0] - 2026-12-13
 
 ### Added

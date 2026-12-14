@@ -30,10 +30,10 @@
         "beforeTokens": { "$ref": "#/$defs/tokens" },
         "afterTokens": { "$ref": "#/$defs/tokens" },
         "summary": {
-          "description": "The summary Oh My Pi wrote, secrets hidden, cut at 8000 characters.",
+          "description": "The summary Oh My Pi wrote, secrets hidden, cut at 15000 characters.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 8000
+          "maxLength": 15000
         },
         "at": { "$ref": "#/$defs/at" }
       }

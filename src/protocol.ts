@@ -437,7 +437,7 @@ export type CompactOutcome = "done" | "failed";
 export type CompactFailureCode = "expired" | "busy" | "not-current" | "closed" | "error";
 
 /** A compaction summary in an outcome has at most this many characters. */
-export const COMPACT_SUMMARY_MAX_LENGTH = 8_000;
+export const COMPACT_SUMMARY_MAX_LENGTH = 15_000;
 
 /** The outcome of a `compact` request. */
 export interface OutboundCompacted {
