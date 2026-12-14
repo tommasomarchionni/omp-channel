@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-14
+
 ### Added
 
 - The compactions Oh My Pi does on its own are reported when they start and how they end, and so
