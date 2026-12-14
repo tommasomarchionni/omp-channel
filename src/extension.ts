@@ -11,6 +11,7 @@ import { AttachmentStore } from "./attachments.js";
 import {
   COMPACT_CLOSED_REASON,
   COMPACT_SWITCHED_REASON,
+  CompactionReports,
   CompactRequests,
   type CompactSession,
   NO_COMPACT_REASON,
@@ -166,6 +167,17 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       },
       usage: () => readContext(context),
     };
+    const compactions = new CompactionReports({
+      send:
+        adapter?.compaction === undefined
+          ? undefined
+          : async (report) => adapter.compaction?.(report),
+      usage: () => readContext(context),
+      activeConversation: () => dispatcher.activeConversation,
+      includeReason: config.failures.includeReason,
+      now,
+      log,
+    });
     const compacts: CompactRequests = new CompactRequests({
       session: compactSession,
       send:
@@ -176,6 +188,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       exclusive: (fn) => dispatcher.exclusive(fn),
       includeReason: config.failures.includeReason,
       now,
+      started: (event) => compactions.requested(event),
       timer,
       wait,
       log,
@@ -301,8 +314,21 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       });
     }
     pi.on("session_compact", (event) => compacts.compacted(event.compactionEntry));
-    pi.on("auto_compaction_start", () => compacts.automatic(true));
-    pi.on("auto_compaction_end", () => compacts.automatic(false));
+    pi.on("auto_compaction_start", (_event, ctx) => {
+      compacts.automatic(true);
+      // A subagent compacts its own context, not the one of the chat.
+      if (!isSubagent(ctx)) {
+        context = ctx;
+        compactions.started();
+      }
+    });
+    pi.on("auto_compaction_end", (event, ctx) => {
+      if (!isSubagent(ctx)) {
+        context = ctx;
+        compactions.ended(event);
+      }
+      compacts.automatic(false);
+    });
 
     // A compaction can drop a message from the session before the run ends: note each one here.
     pi.on("message_start", (event) => dispatcher.heard(event.message));

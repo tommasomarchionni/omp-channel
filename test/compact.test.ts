@@ -17,6 +17,7 @@ import {
   COMPACT_SUMMARY_MAX_LENGTH,
   type InboundEvent,
   type OutboundCompacted,
+  type OutboundCompaction,
   parseInboundEvent,
 } from "../src/protocol.js";
 import { fakeClock, fakeContext, fakePi, flush } from "./helpers.js";
@@ -94,6 +95,7 @@ function session() {
 function compactAdapter(options: { compacted?: boolean; refuse?: number } = {}) {
   const outcomes: OutboundCompacted[] = [];
   const acks: string[] = [];
+  const reports: OutboundCompaction[] = [];
   const queue: Delivery[] = [];
   let wake: (() => void) | undefined;
   let refusals = options.refuse ?? 0;
@@ -115,6 +117,9 @@ function compactAdapter(options: { compacted?: boolean; refuse?: number } = {}) 
     ack: async (deliveryId) => {
       acks.push(deliveryId);
     },
+    compaction: async (report) => {
+      reports.push(report);
+    },
     ...(options.compacted === false
       ? {}
       : {
@@ -133,7 +138,7 @@ function compactAdapter(options: { compacted?: boolean; refuse?: number } = {}) 
     queue.push({ deliveryId: deliveryId ?? `d${count}`, event });
     wake?.();
   };
-  return { adapter, outcomes, acks, push };
+  return { adapter, outcomes, acks, reports, push };
 }
 
 const settle = async () => {
@@ -148,7 +153,7 @@ function start(options: { compacted?: boolean; refuse?: number; settings?: typeo
   const logs: string[] = [];
   const waits: number[] = [];
   const state = session();
-  const { adapter, outcomes, acks, push } = compactAdapter(options);
+  const { adapter, outcomes, acks, reports, push } = compactAdapter(options);
   const ctx = fakeContext({
     idle: () => state.idle,
     pending: () => state.pending,
@@ -213,7 +218,7 @@ function start(options: { compacted?: boolean; refuse?: number; settings?: typeo
     );
     await settle();
   };
-  return { pi, ctx, clock, logs, waits, state, outcomes, acks, message, compact, push };
+  return { pi, ctx, clock, logs, waits, state, outcomes, acks, reports, message, compact, push };
 }
 
 const AT = "2026-12-01T10:00:00.000Z";
@@ -539,5 +544,22 @@ describe("a compaction asked by the service", () => {
     await t.compact();
     assert.equal(t.outcomes[0]?.code, "error");
     assert.match(t.outcomes[0]?.reason ?? "", /cannot compact/);
+  });
+
+  it("reports the start of a requested compaction and those Oh My Pi does on its own", async () => {
+    const t = start();
+    await t.message();
+    await t.compact("k1");
+    t.pi.lifecycle("auto_compaction_start", t.ctx);
+    t.pi.lifecycle("auto_compaction_end", t.ctx, { result: { summary: "Done alone." } });
+    await settle();
+    assert.deepEqual(
+      t.reports.map((report) => [report.state, report.requestId]),
+      [
+        ["started", "k1"],
+        ["started", undefined],
+        ["done", undefined],
+      ],
+    );
   });
 });

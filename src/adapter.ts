@@ -5,6 +5,7 @@ import type {
   InboundEvent,
   OutboundActivity,
   OutboundCompacted,
+  OutboundCompaction,
   OutboundContext,
   OutboundFailure,
   OutboundJobs,
@@ -151,6 +152,12 @@ export interface ChannelAdapter {
    * accepted; it is tried again after 1 and 5 seconds. Without it the outcome is only logged.
    */
   compacted?(outcome: OutboundCompacted): Promise<void>;
+  /**
+   * Reports the compactions Oh My Pi does on its own, when they start and how they end, and the
+   * start of the requested ones (docs/protocol.md, section 14.1). Best effort: a report that is
+   * refused is logged and not sent again.
+   */
+  compaction?(report: OutboundCompaction): Promise<void>;
   /**
    * Called once when the agent session starts, with the context window and the model when Oh My Pi
    * gives them, before `receive` is called, so the adapter can declare them when it registers with

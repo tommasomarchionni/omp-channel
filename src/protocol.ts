@@ -1115,6 +1115,39 @@ export function buildJobs(
   };
 }
 
+/**
+ * A compaction that starts without a `compact` request (Oh My Pi compacts on its own) and how it
+ * ended, or, with `requestId`, the start of a requested one (docs/protocol.md, section 14.1).
+ */
+export interface OutboundCompaction {
+  readonly type: "compaction";
+  readonly conversationId: string;
+  readonly state: "started" | "done" | "failed";
+  /** Only with `started`: the `compact` request that just began; its outcome is `compacted`. */
+  readonly requestId?: string;
+  readonly beforeTokens?: number;
+  readonly afterTokens?: number;
+  readonly summary?: string;
+  readonly reason?: string;
+  readonly at: string;
+}
+
+/** A report before it is built: what is not known is left out. */
+export type CompactionFields = Pick<OutboundCompaction, "conversationId" | "state"> & {
+  readonly [K in "requestId" | "beforeTokens" | "afterTokens" | "summary" | "reason"]?:
+    | OutboundCompaction[K]
+    | undefined;
+};
+
+export function buildCompaction(report: CompactionFields, at: Date): OutboundCompaction {
+  const fields = Object.entries(report).filter(([, value]) => value !== undefined);
+  return {
+    type: "compaction",
+    ...(Object.fromEntries(fields) as Omit<OutboundCompaction, "type" | "at">),
+    at: at.toISOString(),
+  };
+}
+
 export function buildCompacted(
   conversationId: string,
   requestId: string,

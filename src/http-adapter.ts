@@ -13,6 +13,7 @@ import {
   type OutboundActivity,
   type OutboundUpdate,
   type OutboundCompacted,
+  type OutboundCompaction,
   type OutboundContext,
   type OutboundJobs,
   type OutboundReasoning,
@@ -154,6 +155,7 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   const reasoningPath = service.paths.reasoning;
   const contextPath = service.paths.context;
   const compactedPath = service.paths.compacted;
+  const compactionPath = service.paths.compaction;
   const jobsPath = service.paths.jobs;
   const updatesPath = service.paths.updates;
 
@@ -210,6 +212,14 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
       : {
           async jobs(report: OutboundJobs): Promise<void> {
             await request("POST", jobsPath, report, undefined);
+          },
+        }),
+
+    ...(compactionPath === undefined
+      ? {}
+      : {
+          async compaction(report: OutboundCompaction): Promise<void> {
+            await request("POST", compactionPath, report, undefined);
           },
         }),
 

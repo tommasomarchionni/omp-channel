@@ -60,6 +60,7 @@ export {
   type OutboundActivity,
   type OutboundUpdate,
   type OutboundCompacted,
+  type OutboundCompaction,
   type OutboundContext,
   type OutboundJobs,
   type JobKind,

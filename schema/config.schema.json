@@ -93,6 +93,11 @@
               "type": "string",
               "pattern": "^/"
             },
+            "compaction": {
+              "description": "Where the compactions Oh My Pi does on its own, and the start of the requested ones, are posted. No default: without it none are sent.",
+              "type": "string",
+              "pattern": "^/"
+            },
             "jobs": {
               "description": "Where reports of the subagents and background commands that run are posted. No default: without it none are sent.",
               "type": "string",

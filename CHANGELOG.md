@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- The compactions Oh My Pi does on its own are reported when they start and how they end, and so
+  is the start of a requested one (`compaction` method of an adapter, `service.paths.compaction`
+  over HTTP, protocol section 14.1).
+
 ## [0.19.1] - 2026-12-14
 
 ### Changed
