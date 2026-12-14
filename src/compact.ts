@@ -1,10 +1,13 @@
 import type { ContextReading, SetTimer } from "./context.js";
 import {
   buildCompacted,
+  buildCompaction,
   COMPACT_SUMMARY_MAX_LENGTH,
   type CompactEvent,
+  type CompactionFields,
   type CompactFailureCode,
   type OutboundCompacted,
+  type OutboundCompaction,
 } from "./protocol.js";
 import { cleanReason, cleanSummary } from "./redact.js";
 
@@ -46,6 +49,8 @@ export interface CompactRequestsOptions {
   /** Whether the error text of Oh My Pi may be sent (`failures.includeReason`). */
   readonly includeReason: boolean;
   readonly now: () => Date;
+  /** A requested compaction is starting now. */
+  readonly started?: (event: CompactEvent) => void;
   readonly timer: SetTimer;
   readonly wait: (ms: number) => Promise<void>;
   readonly log: (line: string) => void;
@@ -164,6 +169,7 @@ export class CompactRequests {
     this.#running = true;
     this.#entry = undefined;
     const before = this.#options.session.usage();
+    this.#options.started?.(event);
     // Oh My Pi takes the call now; the dispatcher goes on while the compaction runs, and Oh My Pi
     // holds the messages it is given until the compaction ends.
     const running = this.#options.session.compact(event.instructions);
@@ -263,4 +269,104 @@ function count(value: unknown): number | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export interface CompactionReportsOptions {
+  /** Undefined: the transport does not take these reports. */
+  readonly send: ((report: OutboundCompaction) => Promise<void>) | undefined;
+  readonly usage: () => ContextReading | undefined;
+  readonly activeConversation: () => string | undefined;
+  readonly includeReason: boolean;
+  readonly now: () => Date;
+  readonly log: (line: string) => void;
+}
+
+/** The reasons of an automatic compaction that did not compact. */
+export const COMPACT_INTERRUPTED_REASON = "The compaction was interrupted";
+export const COMPACT_NOTHING_REASON = "There was nothing to compact";
+
+/**
+ * The compactions Oh My Pi does on its own (`auto_compaction_start` and `_end`), and the start of
+ * the requested ones (docs/protocol.md, section 14.1). Reports go one after the other, so the end
+ * never passes its start; a refused one is only logged, and Oh My Pi never waits for them.
+ */
+export class CompactionReports {
+  readonly #options: CompactionReportsOptions;
+  #running: { conversationId: string; before: number | undefined } | undefined;
+  #sent: Promise<void> = Promise.resolve();
+
+  constructor(options: CompactionReportsOptions) {
+    this.#options = options;
+  }
+
+  /** A requested compaction starts. */
+  requested(event: CompactEvent): void {
+    this.#send({
+      conversationId: event.conversationId,
+      state: "started",
+      requestId: event.requestId,
+    });
+  }
+
+  /** Oh My Pi starts a compaction of its own. */
+  started(): void {
+    const conversationId = this.#options.activeConversation();
+    if (conversationId === undefined) {
+      return;
+    }
+    this.#running = { conversationId, before: this.#options.usage()?.usedTokens };
+    this.#send({ conversationId, state: "started" });
+  }
+
+  /** Oh My Pi ended a compaction of its own, with its event. */
+  ended(event: unknown): void {
+    const running = this.#running;
+    if (running === undefined) {
+      return;
+    }
+    this.#running = undefined;
+    const data = isRecord(event) ? event : {};
+    const { conversationId } = running;
+    const error = typeof data.errorMessage === "string" ? data.errorMessage : undefined;
+    if (data.aborted === true || data.skipped === true || error !== undefined) {
+      const reason =
+        data.aborted === true
+          ? COMPACT_INTERRUPTED_REASON
+          : data.skipped === true
+            ? COMPACT_NOTHING_REASON
+            : this.#options.includeReason && error !== undefined
+              ? cleanReason(error)
+              : undefined;
+      this.#send({ conversationId, state: "failed", reason });
+      return;
+    }
+    const result = isRecord(data.result) ? data.result : {};
+    const before = running.before ?? count(result.tokensBefore);
+    const after = this.#options.usage()?.usedTokens;
+    this.#send({
+      conversationId,
+      state: "done",
+      beforeTokens: before,
+      // A reading not taken again since the compaction says nothing of its result.
+      afterTokens: before === undefined || (after ?? before) < before ? after : undefined,
+      summary:
+        typeof result.summary === "string"
+          ? cleanSummary(result.summary, COMPACT_SUMMARY_MAX_LENGTH)
+          : undefined,
+    });
+  }
+
+  #send(report: CompactionFields): void {
+    const send = this.#options.send;
+    if (send === undefined) {
+      return;
+    }
+    const built = buildCompaction(report, this.#options.now());
+    this.#sent = this.#sent
+      .then(() => send(built))
+      .catch((error: unknown) => {
+        const failure = error instanceof Error ? error.name : "unknown";
+        this.#options.log(`a compaction report was not sent (${failure})`);
+      });
+  }
 }

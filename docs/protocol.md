@@ -25,6 +25,7 @@ The machine-readable schemas are in [`schema/`](https://github.com/tommasomarchi
 | `draft.schema.json`          | a piece of the answer the agent is writing (optional, adapters only)                                                                |
 | `context.schema.json`        | how full the agent's context is (optional report)                                                                                   |
 | `compacted.schema.json`      | the outcome of a `compact` request                                                                                                  |
+| `compaction.schema.json`     | a compaction Oh My Pi does on its own, or the start of a requested one                                                              |
 | `jobs.schema.json`           | the subagents and background commands that run (optional report)                                                                    |
 | `config.schema.json`         | the omp-channel configuration file                                                                                                  |
 
@@ -338,6 +339,7 @@ Paths are relative to `service.url` and configurable in `service.paths`. Default
 | Reasoning   | no default path         | reasoning (section 11)      |
 | Context     | no default path         | context use (section 13)    |
 | Compacted   | no default path         | compaction (section 14)     |
+| Compaction  | no default path         | compaction (section 14.1)   |
 | Jobs        | no default path         | jobs (section 18)           |
 | Attachment  | no default path (`GET`) | none (section 4.4)          |
 
@@ -1117,6 +1119,32 @@ Every valid `compact` request (section 3.6) gets one outcome.
 - A refused outcome is tried again after 1 and 5 seconds (one attempt when Oh My Pi closes). Over
   HTTP `service.paths.compacted` has no default; a custom adapter takes outcomes with the `compacted`
   method. Without either the compaction still runs and the outcome is only logged.
+
+### 14.1 Compactions without a request
+
+Oh My Pi also compacts on its own. A service that takes these reports can say so to the person.
+
+```json
+{
+  "type": "compaction",
+  "conversationId": "c1",
+  "state": "done",
+  "beforeTokens": 160000,
+  "afterTokens": 38000,
+  "at": "2026-12-14T10:00:00.000Z"
+}
+```
+
+- `state` is `started` when Oh My Pi begins, then `done` or `failed`. Nothing is sent without an open
+  conversation, or for the compaction of a subagent.
+- `beforeTokens` and `afterTokens` go with `done` when known; `summary` is cleaned like the one of an
+  outcome; `reason` goes with `failed` (interrupted, nothing to compact, or the error of Oh My Pi,
+  left out with `failures.includeReason: false`).
+- A `started` with `requestId` is the start of a requested compaction, which may come after a run
+  ends; its end is the `compacted` outcome, not a second report here.
+- Best effort, in order: a refused report is logged and not sent again. Over HTTP
+  `service.paths.compaction` has no default; a custom adapter takes them with the `compaction`
+  method. Without either nothing is sent.
 
 ## 15. Security rules
 

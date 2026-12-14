@@ -232,6 +232,8 @@ export interface ServicePaths {
   context?: string;
   /** No default: without it no compaction outcome is sent over HTTP. */
   compacted?: string;
+  /** No default: without it no automatic compaction is reported over HTTP. */
+  compaction?: string;
   /** No default: without it no job report is sent over HTTP. */
   jobs?: string;
   /** No default: without it the update tool is not offered over HTTP. */
