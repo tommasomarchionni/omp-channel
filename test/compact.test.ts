@@ -281,7 +281,7 @@ describe("a compaction asked by the service", () => {
     const t = start();
     t.state.compact = async () => {
       t.pi.lifecycle("session_compact", t.ctx, {
-        compactionEntry: { summary: `token=abcdef123456 ${"word ".repeat(4_000)}` },
+        compactionEntry: { summary: `token=abcdef123456 ${"word ".repeat(6_000)}` },
       });
     };
     await t.message();
@@ -289,7 +289,7 @@ describe("a compaction asked by the service", () => {
     const summary = t.outcomes[0]?.summary ?? "";
     assert.ok(summary.startsWith("token=[hidden] word"));
     assert.equal([...summary].length, COMPACT_SUMMARY_MAX_LENGTH);
-    assert.ok(summary.endsWith("[Cut here: the summary was longer than 15000 characters.]"));
+    assert.ok(summary.endsWith("[Cut here: the summary was longer than 26000 characters.]"));
     assert.equal(validateCompacted(t.outcomes[0]), true, JSON.stringify(validateCompacted.errors));
   });
 

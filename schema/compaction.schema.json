@@ -45,7 +45,7 @@
     "summary": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 15000
+      "maxLength": 26000
     },
     "reason": {
       "type": "string",
