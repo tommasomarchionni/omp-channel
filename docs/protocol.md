@@ -1105,8 +1105,8 @@ Every valid `compact` request (section 3.6) gets one outcome.
 | `reason`       | With `failed` only: one line, at most 500 characters.                                                                                                                        |
 
 - The `summary` is the text of the compaction entry Oh My Pi records. Known secret shapes and the home
-  folder name are hidden, as for a final answer (section 9); it keeps its lines; longer than 15000
-  characters, it is cut and ends with `[Cut here: the summary was longer than 15000 characters.]`
+  folder name are hidden, as for a final answer (section 9); it keeps its lines; longer than 26000
+  characters, it is cut and ends with `[Cut here: the summary was longer than 26000 characters.]`
   (8000 before 0.19.1).
 - The `reason` of a refusal by omp-channel is one of these fixed texts: `The request expired before
   the compaction could start`, `Another compaction is running or waiting`, `The conversation is not
