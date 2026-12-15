@@ -483,6 +483,11 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
       };
     });
 
+    // The messages that already got a plain text reply from the reply tool (see ALREADY_ANSWERED).
+    // A new run starts clean: a later outcome of the same message is not a repeat.
+    const plainReplied = new Set<string>();
+    pi.on("agent_start", () => plainReplied.clear());
+
     // The channel tools exist in the top-level session only (see openChannel).
     const registerChannelTools = (): void => {
       pi.registerTool({
@@ -535,6 +540,14 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
             return textResult(`Reply rejected: ${parsed.reason}.`);
           }
           const { messageId, text, question } = parsed.value;
+          const images = (params as { images?: unknown }).images;
+          const plain = question === undefined && !(Array.isArray(images) && images.length > 0);
+          // Where the model answers with its own text, the reply tool is only for a question or
+          // images. A model that keeps calling it with plain text answers the same message again
+          // and again: after the first plain reply the next ones do not leave (the tool says so).
+          if (config.replies.plainText && plain && plainReplied.has(messageId)) {
+            return textResult(ALREADY_ANSWERED);
+          }
           // No file is read for a reply that cannot leave.
           const loaded = dispatcher.canReply(messageId)
             ? await loadReplyImages((params as { images?: unknown }).images, {
@@ -544,6 +557,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
             : NO_IMAGES;
           const result = await dispatcher.reply(messageId, text, question, loaded.images);
           const sent = replyResultText(result, loaded);
+          if (result.ok && plain) plainReplied.add(messageId);
           return textResult(
             history && result.ok && result.summaryWanted === true
               ? `${sent} ${SUMMARY_WANTED_NOTE}`
@@ -773,6 +787,10 @@ function updateResultText(result: UpdateResult): string {
   }
   return "Update shown.";
 }
+
+/** What the reply tool says to a second plain reply to a message that already has its answer. */
+export const ALREADY_ANSWERED =
+  "Reply not sent: this message already has its answer, and nobody wrote to you since. Do nothing more for it: end your turn without any more text or tool calls.";
 
 /** What the reply tool says when the model answers with plain text (`replies.plainText`). */
 function plainTextDescription(images: boolean): string {
