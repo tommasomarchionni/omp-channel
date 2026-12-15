@@ -79,7 +79,10 @@ describe("the past of a conversation", () => {
     let stored = true;
     const { pi } = await open({ history: async () => ({ stored }) });
     const params = { messageId: "m-1", text: "Decided: A." };
-    assert.equal(await call(pi, "conversation_summary", params), "Summary stored.");
+    assert.equal(
+      await call(pi, "conversation_summary", params),
+      "Summary stored. Nothing more to do for this message: end your turn.",
+    );
     stored = false;
     assert.match(await call(pi, "conversation_summary", params), /^Summary not stored/);
   });

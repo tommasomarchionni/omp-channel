@@ -103,7 +103,7 @@ export async function runHistoryTool(
   }
   if (request.action === "summary") {
     return (result as { stored?: unknown } | undefined)?.stored === true
-      ? "Summary stored."
+      ? "Summary stored. Nothing more to do for this message: end your turn."
       : "Summary not stored: the service did not take it. Do not send it again now.";
   }
   // Angle brackets are escaped, still valid JSON: no text of the past can look like markup.

@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Fixed
+
+- With plain-text answers, a second plain call of the reply tool for the same message in the same run does not leave and tells the model to stop; a model that kept calling the tool answered one greeting many times. The result of a stored summary also says there is nothing more to do.
+
 ## [0.21.0] - 2026-12-14
 
 ### Changed

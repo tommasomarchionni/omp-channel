@@ -2,11 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChannelAdapter, Delivery } from "../src/adapter.js";
 import { loadConfig } from "../src/config.js";
-import { createChannelExtension, REPLY_TOOL_NAME } from "../src/extension.js";
+import { ALREADY_ANSWERED, createChannelExtension, REPLY_TOOL_NAME } from "../src/extension.js";
 import type { OutboundReply, OutboundStatus } from "../src/protocol.js";
 import { fakeContext, fakePi, flush, resultText } from "./helpers.js";
 
 const config = loadConfig({ env: {}, cwd: "/", readText: () => undefined });
+const plainTextConfig = () =>
+  loadConfig({
+    env: {},
+    cwd: "/",
+    readText: (path) =>
+      path.endsWith(".json") ? JSON.stringify({ replies: { plainText: true } }) : undefined,
+  });
 
 const messageEvent = (messageId: string, conversationId = "c1") => ({
   type: "mcp_notification" as const,
@@ -170,6 +177,32 @@ describe("reply tool", () => {
     assert.equal(resultText(result), "Reply sent.");
     assert.equal(adapter.replies[0]?.replyTo, "m1");
     assert.equal(adapter.replies[0]?.text, "answer");
+  });
+
+  it("does not send a second plain reply to a message in the same run, and says to stop", async () => {
+    const pi = fakePi();
+    const adapter = scriptedAdapter([delivery("d1", "m1")]);
+    createChannelExtension({ config: plainTextConfig(), adapter })(pi.api);
+    pi.lifecycle("session_start");
+    await flush();
+    pi.notify(messageEvent("m1"));
+    const reply = (text: string, extra: object = {}) =>
+      pi
+        .tool(REPLY_TOOL_NAME)
+        .execute("t", { messageId: "m1", text, ...extra }, undefined, undefined, fakeContext());
+    assert.equal(resultText(await reply("Ciao")), "Reply sent.");
+    assert.equal(resultText(await reply("Ciao again")), ALREADY_ANSWERED);
+    assert.equal(adapter.replies.length, 1);
+    // A question is still allowed: it is what the reply tool is for here.
+    const asked = await reply("Which one?", {
+      question: { text: "Which one?", options: ["A", "B"] },
+    });
+    assert.match(resultText(asked), /^Reply sent/);
+    assert.equal(adapter.replies.length, 2);
+    // A new run starts clean: the outcome of the same message may be sent.
+    pi.lifecycle("agent_start");
+    assert.match(resultText(await reply("Done: the work ended")), /^Reply sent/);
+    assert.equal(adapter.replies.length, 3);
   });
 
   it("passes a question to the adapter and tells the model when it was not shown", async () => {
