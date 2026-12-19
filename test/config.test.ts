@@ -130,6 +130,16 @@ describe("loadConfig", () => {
     assert.equal(config.service?.paths.jobs, "/jobs");
   });
 
+  it("sends no suggestion to a service unless its section says that it takes them", () => {
+    const plain = loadConfig(sources({ [configPath]: serviceFile }, { OMP_CHANNEL_KEY: "k" }));
+    assert.equal(plain.service?.suggestions, false);
+    const file = JSON.stringify({
+      service: { url: "https://chat.example.com/api", suggestions: true },
+    });
+    const config = loadConfig(sources({ [configPath]: file }, { OMP_CHANNEL_KEY: "k" }));
+    assert.equal(config.service?.suggestions, true);
+  });
+
   it("reads the context and compaction paths of a service, which have no default", () => {
     const plain = loadConfig(sources({ [configPath]: serviceFile }, { OMP_CHANNEL_KEY: "k" }));
     assert.equal(plain.service?.paths.context, undefined);

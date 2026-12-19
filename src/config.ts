@@ -20,6 +20,11 @@ export interface ServiceConfig {
   readonly key: string;
   readonly requestTimeoutMs: number;
   readonly paths: ServicePaths;
+  /**
+   * The service takes `suggestion` in a reply (docs/protocol.md, section 7.4). Optional for those
+   * who build the HTTP adapter themselves; absent means false.
+   */
+  readonly suggestions?: boolean;
 }
 
 export interface PollConfig {
@@ -137,7 +142,7 @@ export function loadConfig(sources: ConfigSources): ChannelConfig {
   }
   const parsed = data as {
     mcpServer: string;
-    service?: { url: string; keyEnv: string; requestTimeoutMs: number; paths: ServicePaths };
+    service?: ServiceFile;
     adapterModule?: string;
     poll: { intervalMs: number; maxBackoffMs: number; batchSize: number };
     limits: {
@@ -242,13 +247,25 @@ export interface ServicePaths {
   attachment?: string;
 }
 
-function loadService(
-  service: { url: string; keyEnv: string; requestTimeoutMs: number; paths: ServicePaths },
-  sources: ConfigSources,
-): ServiceConfig {
+/** The `service` section of the file, with its defaults. */
+interface ServiceFile {
+  url: string;
+  keyEnv: string;
+  requestTimeoutMs: number;
+  paths: ServicePaths;
+  suggestions: boolean;
+}
+
+function loadService(service: ServiceFile, sources: ConfigSources): ServiceConfig {
   const url = parseServiceUrl(service.url);
   const key = readKey(service.keyEnv, sources);
-  return { url, key, requestTimeoutMs: service.requestTimeoutMs, paths: service.paths };
+  return {
+    url,
+    key,
+    requestTimeoutMs: service.requestTimeoutMs,
+    paths: service.paths,
+    suggestions: service.suggestions,
+  };
 }
 
 /** https is required. Plain http is accepted only for loopback, and credentials are refused. */

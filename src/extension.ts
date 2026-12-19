@@ -47,11 +47,13 @@ import {
   IMAGE_MAX_BYTES,
   parseMcpNotification,
   parseReplyInput,
+  parseSuggestion,
   parseUpdateInput,
   QUESTION_MAX_OPTION_LENGTH,
   QUESTION_MAX_OPTIONS,
   QUESTION_MAX_TEXT_LENGTH,
   REPLY_MAX_IMAGES,
+  SUGGESTION_MAX_LENGTH,
   UPDATE_MAX_LENGTH,
 } from "./protocol.js";
 import { ReasoningReports } from "./reasoning.js";
@@ -76,6 +78,8 @@ const REPLY_DESCRIPTION =
  */
 const OUTCOME_DESCRIPTION =
   " Replying to a message that already has your final answer sends an outcome, not a reply: a short report of how work that continued after your answer ended. Text only: a question or images in it are refused, and the service keeps its own limits on it. Not for progress (use update while the answer is open), thanks or greetings.";
+/** What the reply tool says about suggestions, when the adapter takes them. */
+const SUGGESTION_DESCRIPTION = ` With the answer you may add suggestion: the next message the person would most likely send, in their words and language, one short line of at most ${SUGGESTION_MAX_LENGTH} characters. It is offered in their message field and nothing is sent for them. Only when the next step is obvious, and one per message.`;
 const IMAGES_DESCRIPTION = ` To show pictures, add images: up to ${REPLY_MAX_IMAGES} PNG, JPEG or WebP files of at most ${IMAGE_MAX_BYTES / (1024 * 1024)} MiB each, from the working folder or a temporary folder. A path in the text shows the person nothing. The result names the images that were not shown; the text is sent anyway.`;
 /** The built-in tool of Oh My Pi that asks the person in the terminal. */
 export const ASK_TOOL_NAME = "ask";
@@ -145,6 +149,8 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
     const peers = config.peers.enabled && adapter?.peer !== undefined;
     // The past of a conversation is offered only when the transport can give it.
     const history = adapter?.history !== undefined;
+    /** The adapter takes a suggestion with an answer (docs/protocol.md, section 7.4). */
+    const suggestions = adapter?.suggestions === true;
 
     const session: SessionPort = {
       send: (content, sendOptions) => pi.sendUserMessage(content, sendOptions),
@@ -495,7 +501,7 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
         label: "Reply to service",
         // Without this Oh My Pi leaves an extension tool out of the tools it sends to the model.
         loadMode: "essential",
-        description: `${REPLY_DESCRIPTION}${OUTCOME_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}`,
+        description: `${REPLY_DESCRIPTION}${OUTCOME_DESCRIPTION}${config.replies.plainText ? plainTextDescription(config.replies.images, suggestions) : ""}${config.replies.images ? IMAGES_DESCRIPTION : ""}${suggestions ? SUGGESTION_DESCRIPTION : ""}`,
         parameters: jsonSchemaParameters({
           type: "object",
           properties: {
@@ -529,17 +535,46 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
                 properties: { path: { type: "string" }, alt: { type: "string" } },
               },
             },
+            // No limit here either: a bad suggestion is left out, it never keeps the answer back.
+            // Declared also when the service takes none, so the model is told to leave it out.
+            suggestion: {
+              type: "string",
+              description: suggestions
+                ? `The next message the person would most likely send: one line of at most ${SUGGESTION_MAX_LENGTH} characters.`
+                : "Suggestions are not shown here: leave this out.",
+            },
           },
-          required: ["messageId", "text"],
+          // With plain-text answers a call may carry only messageId and suggestion.
+          required: config.replies.plainText ? ["messageId"] : ["messageId", "text"],
           additionalProperties: false,
         }),
         async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<AgentToolResult> {
           context = ctx;
-          const parsed = parseReplyInput(params, config.limits);
+          const parsed = parseReplyInput(params, config.limits, {
+            suggestionOnly: config.replies.plainText,
+          });
           if (!parsed.ok) {
             return textResult(`Reply rejected: ${parsed.reason}.`);
           }
           const { messageId, text, question } = parsed.value;
+          const rawSuggestion = (params as { suggestion?: unknown }).suggestion;
+          const suggestion =
+            rawSuggestion === undefined ? undefined : parseSuggestion(rawSuggestion);
+          // Plain-text answers: a call with only a suggestion sends nothing. The suggestion is kept
+          // for the answer the run ends with; it is not a second plain reply.
+          if (text === undefined) {
+            if (suggestion === undefined || !suggestion.ok) {
+              return textResult(
+                `Suggestion not kept: ${suggestion?.reason ?? "it is missing"}. Your answer is not affected.`,
+              );
+            }
+            const kept = dispatcher.holdSuggestion(messageId, suggestion.value);
+            return textResult(
+              kept.ok
+                ? SUGGESTION_KEPT
+                : `Suggestion not kept: ${kept.reason}. Your answer is not affected.`,
+            );
+          }
           const images = (params as { images?: unknown }).images;
           const plain = question === undefined && !(Array.isArray(images) && images.length > 0);
           // Where the model answers with its own text, the reply tool is only for a question or
@@ -555,8 +590,15 @@ export function createChannelExtension(options: ChannelExtensionOptions): Extens
                 workingFolder: ctx.cwd,
               })
             : NO_IMAGES;
-          const result = await dispatcher.reply(messageId, text, question, loaded.images);
-          const sent = replyResultText(result, loaded);
+          const result = await dispatcher.reply(
+            messageId,
+            text,
+            question,
+            loaded.images,
+            suggestion?.ok === true ? suggestion.value : undefined,
+          );
+          const left = suggestion !== undefined && !suggestion.ok ? suggestion.reason : undefined;
+          const sent = replyResultText(result, loaded, left);
           if (result.ok && plain) plainReplied.add(messageId);
           return textResult(
             history && result.ok && result.summaryWanted === true
@@ -725,8 +767,15 @@ async function runReceiveLoop(
   }
 }
 
-/** What the model is told about its reply. Images are numbered from 1, as it passed them. */
-function replyResultText(result: ReplyResult, loaded: LoadedImages): string {
+/**
+ * What the model is told about its reply. Images are numbered from 1, as it passed them.
+ * `suggestionLeftOut` is why the suggestion of the call was not valid, when it was not.
+ */
+function replyResultText(
+  result: ReplyResult,
+  loaded: LoadedImages,
+  suggestionLeftOut?: string,
+): string {
   if (!result.ok) {
     const hint =
       loaded.images.length === 0
@@ -754,6 +803,12 @@ function replyResultText(result: ReplyResult, loaded: LoadedImages): string {
       ? []
       : [`its question was not shown: ${result.questionRefused}`]),
     ...(refused.length === 0 ? [] : [`not every image was shown: ${refused.join("; ")}`]),
+    ...(suggestionLeftOut === undefined
+      ? []
+      : [`its suggestion was left out: ${suggestionLeftOut}`]),
+    ...(result.suggestionNotShown === undefined
+      ? []
+      : [`its suggestion was not shown: ${result.suggestionNotShown}`]),
   ].map((note) => `${note}.`);
   const [first, ...others] = notes;
   if (first === undefined) {
@@ -792,12 +847,19 @@ function updateResultText(result: UpdateResult): string {
 export const ALREADY_ANSWERED =
   "Reply not sent: this message already has its answer, and nobody wrote to you since. Do nothing more for it: end your turn without any more text or tool calls.";
 
+/** What the reply tool says to a call with only a suggestion, kept for the answer. */
+export const SUGGESTION_KEPT =
+  "Suggestion kept: it goes with your answer, the plain text you end your turn with. Only the text you write after your last tool call becomes the answer, so write the whole answer now.";
+
 /** What the reply tool says when the model answers with plain text (`replies.plainText`). */
-function plainTextDescription(images: boolean): string {
+function plainTextDescription(images: boolean, suggestions: boolean): string {
   const uses = images
     ? "to ask the person a question or to show images"
     : "to ask the person a question";
-  return ` Here answer with plain text instead: it becomes the reply. Use this tool only ${uses}, and then put the whole answer in its text.`;
+  const suggestion = suggestions
+    ? " To propose the next message of the person, call it before you write the answer with only messageId and suggestion: nothing is sent then, the suggestion goes with your answer, and it does not count as a reply."
+    : "";
+  return ` Here answer with plain text instead: it becomes the reply. Use this tool only ${uses}, and then put the whole answer in its text.${suggestion}`;
 }
 
 function textResult(text: string): AgentToolResult {

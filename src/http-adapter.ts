@@ -54,6 +54,7 @@ export const ATTACHMENT_TIMEOUT_MS = 60_000;
  * - POST paths.jobs, only when configured, with the subagents and background commands that run.
  * - GET paths.attachment, only when configured, for the bytes of an attachment; the polls then say
  *   that attachments are accepted (ACCEPTS_HEADER).
+ * - `suggestion` in a reply only when `service.suggestions` says that the service takes it.
  * A delivery that is not acknowledged before its lease ends is delivered again by the service.
  */
 export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
@@ -160,6 +161,8 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
   const updatesPath = service.paths.updates;
 
   return {
+    ...(service.suggestions === true ? { suggestions: true } : {}),
+
     ...(activityPath === undefined
       ? {}
       : {
@@ -291,16 +294,17 @@ export function createHttpAdapter(options: HttpAdapterOptions): ChannelAdapter {
 
     async reply(reply: OutboundReply): Promise<ReplyReceipt | undefined> {
       const response = await request("POST", service.paths.replies, reply, undefined);
-      // A service may say that the question or images of the reply were not shown; any other
-      // body is ignored.
+      // A service may say that the question, images or suggestion of the reply were not shown;
+      // any other body is ignored.
       const body: unknown = await response.json().catch(() => undefined);
       if (typeof body !== "object" || body === null) {
         return undefined;
       }
-      const { questionRefused, images } = body as Record<string, unknown>;
+      const { questionRefused, suggestionRefused, images } = body as Record<string, unknown>;
       const shownImages = parseImagesReceipt(images);
       const receipt: ReplyReceipt = {
         ...(typeof questionRefused === "string" ? { questionRefused } : {}),
+        ...(typeof suggestionRefused === "string" ? { suggestionRefused } : {}),
         ...(shownImages === undefined ? {} : { images: shownImages }),
       };
       return Object.keys(receipt).length === 0 ? undefined : receipt;

@@ -8,6 +8,8 @@ import {
   IMAGE_MAX_ALT_LENGTH,
   IMAGE_MAX_BYTES,
   parseInboundEvent,
+  parseSuggestion,
+  SUGGESTION_MAX_LENGTH,
 } from "../src/protocol.js";
 import { cleanReason, MAX_REASON_LENGTH } from "../src/redact.js";
 
@@ -155,6 +157,34 @@ describe("published JSON Schemas", () => {
       withImages({ mediaType: "image/png" }),
     ]) {
       assert.equal(validateReply(invalid), false, JSON.stringify(invalid).slice(0, 200));
+    }
+  });
+
+  it("accept a suggestion with a reply exactly when the parser keeps it", () => {
+    const reply = buildReply("conv-1", "msg-1", "x", { messageId: "r-1", at: new Date() });
+    const valid = ["Show me the logs", "x".repeat(SUGGESTION_MAX_LENGTH), "Ciao, è tutto?"];
+    for (const suggestion of valid) {
+      assert.equal(parseSuggestion(suggestion).ok, true, suggestion);
+      assert.equal(
+        validateReply({ ...reply, suggestion }),
+        true,
+        JSON.stringify(validateReply.errors),
+      );
+    }
+    const invalid = [
+      "",
+      " padded ",
+      "x".repeat(SUGGESTION_MAX_LENGTH + 1),
+      "a\nb",
+      "a\u0085b",
+      "a\u2028b",
+      "a\u2029b",
+    ];
+    for (const suggestion of invalid) {
+      assert.equal(validateReply({ ...reply, suggestion }), false, JSON.stringify(suggestion));
+      // The parser trims: only a padded line is kept by it, without the padding.
+      const parsed = parseSuggestion(suggestion);
+      assert.equal(parsed.ok ? parsed.value : false, suggestion === " padded " ? "padded" : false);
     }
   });
 });

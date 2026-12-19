@@ -78,11 +78,21 @@ export interface DispatcherOptions {
 /**
  * The outcome of a reply. `questionRefused`: the reply was accepted, its question was not shown,
  * for the reason the service gave (cleaned: one line, secrets hidden). `images`: present when not
- * every image of the reply was shown.
+ * every image of the reply was shown. `suggestionNotShown`: the suggestion passed with this reply
+ * was not shown, and why (left out here, or refused by the service).
  */
 export type ReplyResult =
-  | { ok: true; questionRefused?: string; images?: ImagesNotShown; summaryWanted?: true }
+  | {
+      ok: true;
+      questionRefused?: string;
+      images?: ImagesNotShown;
+      suggestionNotShown?: string;
+      summaryWanted?: true;
+    }
   | { ok: false; reason: string };
+
+/** The outcome of a suggestion kept for the answer that the end of the run sends. */
+export type SuggestionResult = { ok: true } | { ok: false; reason: string };
 
 /** The images of a reply that the service did not show. */
 export interface ImagesNotShown {
@@ -113,6 +123,11 @@ export const ANSWERED_LATER_TEXT = "Answered together with a later message.";
 export const UNDELIVERED_REASON = "The agent answered, but the answer could not be delivered";
 export const CLOSED_REASON = "The agent was closed before it answered";
 export const SWITCHED_REASON = "The agent moved to another session before it answered";
+/** Why a suggestion was not shown, in words for the model. */
+export const SUGGESTION_UNSUPPORTED = "this service does not take suggestions";
+export const SUGGESTION_ALREADY_GIVEN = "one was already given for this message";
+export const SUGGESTION_TOO_LATE =
+  "the answer to this message is already final, and a suggestion goes only with the answer";
 
 /**
  * Applies inbound events to the agent session, one at a time and in arrival order.
@@ -143,6 +158,10 @@ export class Dispatcher {
   readonly #waiting = new Set<string>();
   /** Message ids that have entered the session, oldest first. */
   readonly #entered = new RecentSet(MAX_REMEMBERED);
+  /** Messages whose suggestion was given: kept for their answer, or sent with it. One each. */
+  readonly #suggested = new RecentSet(MAX_REMEMBERED);
+  /** Suggestions kept for the answer that the end of the run sends (plain-text answers). */
+  readonly #heldSuggestions = new RecentMap<string>(MAX_REMEMBERED);
 
   constructor(options: DispatcherOptions) {
     this.#options = options;
@@ -240,11 +259,38 @@ export class Dispatcher {
     return this.#conversationOf.get(messageId) !== undefined && this.#options.adapter !== undefined;
   }
 
+  /**
+   * Keeps a suggestion for the answer to this message that has not left yet: it goes with that
+   * answer (the final text at the end of the run, or a later reply), and is dropped when the run
+   * ends without one. One per message; never after the answer.
+   */
+  holdSuggestion(messageId: string, suggestion: string): SuggestionResult {
+    if (this.#conversationOf.get(messageId) === undefined) {
+      return { ok: false, reason: "unknown messageId" };
+    }
+    if (this.#options.adapter === undefined) {
+      return { ok: false, reason: "replies are not configured" };
+    }
+    if (this.#options.adapter.suggestions !== true) {
+      return { ok: false, reason: SUGGESTION_UNSUPPORTED };
+    }
+    if (!this.#isOpen(messageId)) {
+      return { ok: false, reason: SUGGESTION_TOO_LATE };
+    }
+    if (this.#suggested.has(messageId)) {
+      return { ok: false, reason: SUGGESTION_ALREADY_GIVEN };
+    }
+    this.#heldSuggestions.set(messageId, suggestion);
+    this.#suggested.add(messageId);
+    return { ok: true };
+  }
+
   async reply(
     messageId: string,
     text: string,
     question?: ReplyQuestion,
     images: readonly ReplyImage[] = [],
+    suggestion?: string,
   ): Promise<ReplyResult> {
     const conversation = this.#conversationOf.get(messageId);
     if (conversation === undefined) {
@@ -254,6 +300,25 @@ export class Dispatcher {
     if (adapter === undefined) {
       return { ok: false, reason: "replies are not configured" };
     }
+    // A suggestion goes only with the first answer to a message, to a service that takes it: the
+    // one kept for this answer, or the one of this call.
+    const held = this.#heldSuggestions.get(messageId);
+    let notShown: string | undefined;
+    let sent: string | undefined;
+    if (this.#answered.has(messageId)) {
+      notShown = suggestion === undefined ? undefined : SUGGESTION_TOO_LATE;
+    } else if (held !== undefined) {
+      sent = held;
+      notShown = suggestion === undefined ? undefined : SUGGESTION_ALREADY_GIVEN;
+    } else if (suggestion !== undefined) {
+      if (adapter.suggestions !== true) {
+        notShown = SUGGESTION_UNSUPPORTED;
+      } else if (this.#suggested.has(messageId)) {
+        notShown = SUGGESTION_ALREADY_GIVEN;
+      } else {
+        sent = suggestion;
+      }
+    }
     const reply = buildReply(
       conversation,
       messageId,
@@ -261,21 +326,35 @@ export class Dispatcher {
       { messageId: this.#newId(), at: this.#now() },
       question,
       images,
+      sent,
     );
     await this.#outcomeIsNext(messageId);
     try {
       const receipt = await adapter.reply(reply);
       this.#answered.add(messageId);
       this.#waiting.delete(messageId);
+      this.#heldSuggestions.delete(messageId);
+      if (sent !== undefined) {
+        this.#suggested.add(messageId);
+        if (typeof receipt?.suggestionRefused === "string") {
+          const reason = cleanReason(receipt.suggestionRefused) ?? "no reason given";
+          if (sent === suggestion) {
+            notShown = reason;
+          } else {
+            this.#options.log("the service did not show the suggestion of an answer");
+          }
+        }
+      }
       const refused =
         question !== undefined && typeof receipt?.questionRefused === "string"
           ? (cleanReason(receipt.questionRefused) ?? "no reason given")
           : undefined;
-      const notShown = imagesNotShown(receipt?.images, images.length);
+      const imagesMissing = imagesNotShown(receipt?.images, images.length);
       return {
         ok: true,
         ...(refused === undefined ? {} : { questionRefused: refused }),
-        ...(notShown === undefined ? {} : { images: notShown }),
+        ...(imagesMissing === undefined ? {} : { images: imagesMissing }),
+        ...(notShown === undefined ? {} : { suggestionNotShown: notShown }),
         ...(receipt?.summaryWanted === true ? { summaryWanted: true as const } : {}),
       };
     } catch (error) {
@@ -353,6 +432,8 @@ export class Dispatcher {
     } finally {
       for (const messageId of open) {
         this.#settling.delete(messageId);
+        // A suggestion goes only with the answer the run ended with: it is not kept for later.
+        this.#heldSuggestions.delete(messageId);
       }
     }
   }
@@ -360,6 +441,9 @@ export class Dispatcher {
   /** The session goes away: every open message is reported, with one attempt. */
   async abandon(reason: string): Promise<void> {
     const open = [...this.#waiting].filter((messageId) => this.#isOpen(messageId));
+    for (const messageId of open) {
+      this.#heldSuggestions.delete(messageId);
+    }
     await Promise.all(open.map((messageId) => this.#reportFailure(messageId, reason, [0])));
   }
 
@@ -375,6 +459,12 @@ export class Dispatcher {
       newest !== undefined && config.replies.fromFinalText && segment.text !== undefined
         ? cleanAnswer(segment.text, config.limits.maxReplyLength)
         : undefined;
+    // A kept suggestion goes only with the final text: never with a note or a failure report.
+    for (const messageId of [...covered, ...due]) {
+      if (messageId !== newest || text === undefined) {
+        this.#heldSuggestions.delete(messageId);
+      }
+    }
     let notes = covered;
     if (newest !== undefined && text !== undefined) {
       if (await this.#deliverReply(newest, text)) {
@@ -536,6 +626,7 @@ export class Dispatcher {
           plainText: config.replies.plainText,
           images: config.replies.images,
           attachments: this.#options.attachments === true,
+          suggestions: this.#options.adapter?.suggestions === true,
         }),
         options,
       );
@@ -670,6 +761,10 @@ class RecentMap<V> {
 
   get(key: string): V | undefined {
     return this.#values.get(key);
+  }
+
+  delete(key: string): void {
+    this.#values.delete(key);
   }
 
   set(key: string, value: V): void {

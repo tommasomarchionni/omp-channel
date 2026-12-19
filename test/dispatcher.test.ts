@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChannelAdapter } from "../src/adapter.js";
 import { loadConfig } from "../src/config.js";
-import { Dispatcher, type SessionPort } from "../src/dispatcher.js";
+import {
+  Dispatcher,
+  type SessionPort,
+  SUGGESTION_TOO_LATE,
+  SUGGESTION_UNSUPPORTED,
+} from "../src/dispatcher.js";
 import type { SendUserMessageOptions } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { InboundEvent, OutboundReply, OutboundStatus } from "../src/protocol.js";
 import { flush } from "./helpers.js";
@@ -398,5 +403,46 @@ describe("Dispatcher", () => {
       reason: "the service did not accept the reply: the request failed (Error)",
     });
     assert.equal(JSON.stringify(result).includes("secret-value"), false);
+  });
+});
+
+describe("Dispatcher and suggestions", () => {
+  it("keeps a suggestion for the answer the run ends with, once, and only while it is open", async () => {
+    const { session } = fakeSession();
+    const { adapter, replies } = fakeAdapter();
+    const dispatcher = new Dispatcher({
+      config,
+      session,
+      adapter: { ...adapter, suggestions: true },
+      log: () => undefined,
+    });
+    await dispatcher.submit(message("c1", "m1"));
+    assert.deepEqual(dispatcher.holdSuggestion("x", "Next"), {
+      ok: false,
+      reason: "unknown messageId",
+    });
+    assert.deepEqual(dispatcher.holdSuggestion("m1", "Next"), { ok: true });
+    await dispatcher.settle([
+      { messageIds: ["m1"], outcome: "completed", reason: undefined, text: "Done." },
+    ]);
+    assert.equal(replies[0]?.suggestion, "Next");
+    assert.deepEqual(dispatcher.holdSuggestion("m1", "Again"), {
+      ok: false,
+      reason: SUGGESTION_TOO_LATE,
+    });
+  });
+
+  it("never hands a suggestion to an adapter that does not declare them", async () => {
+    const { session } = fakeSession();
+    const { adapter, replies } = fakeAdapter();
+    const dispatcher = new Dispatcher({ config, session, adapter, log: () => undefined });
+    await dispatcher.submit(message("c1", "m1"));
+    assert.deepEqual(dispatcher.holdSuggestion("m1", "Next"), {
+      ok: false,
+      reason: SUGGESTION_UNSUPPORTED,
+    });
+    const result = await dispatcher.reply("m1", "Done.", undefined, [], "Next");
+    assert.deepEqual(result, { ok: true, suggestionNotShown: SUGGESTION_UNSUPPORTED });
+    assert.equal("suggestion" in (replies[0] ?? {}), false);
   });
 });

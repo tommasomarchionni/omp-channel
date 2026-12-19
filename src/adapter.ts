@@ -26,11 +26,13 @@ export interface Delivery {
  * What a service may answer to a reply. `questionRefused` says that the reply was accepted but its
  * question was not shown, and why (for example, another question is still waiting for an answer).
  * `images` says how many images of the reply were shown and why others were not; a reply with
- * images answered without it counts as none shown. The texts are shown to the model: they must not
- * contain keys or message text.
+ * images answered without it counts as none shown. `suggestionRefused` says that the reply was
+ * accepted but its suggestion was not shown, and why; without it a suggestion counts as shown. The
+ * texts are shown to the model: they must not contain keys or message text.
  */
 export interface ReplyReceipt {
   readonly questionRefused?: string;
+  readonly suggestionRefused?: string;
   readonly images?: ImagesReceipt;
   /**
    * The service asks the model to write a fresh summary of the conversation (docs/protocol.md,
@@ -99,6 +101,12 @@ export interface ChannelAdapter {
    * accepted and that no image was shown.
    */
   reply(reply: OutboundReply): Promise<void | ReplyReceipt>;
+  /**
+   * True: the service takes `suggestion` in a reply, the next message the person would most likely
+   * send (docs/protocol.md, section 7.4). Without it no reply carries a suggestion and the model is
+   * told that suggestions are not shown here.
+   */
+  readonly suggestions?: boolean;
   /** Acknowledges a delivery once the agent has admitted it. Without it, the service may redeliver. */
   ack?(deliveryId: string): Promise<void>;
   /** Reports agent state for a conversation. Best effort. */

@@ -45,7 +45,8 @@ and the model; omp-channel is the link between them.
 3. The agent answers with the `reply` tool, using the `messageId` of the message. omp-channel posts
    the reply to the service. The reply can show up to four images (PNG, JPEG or WebP, 5 MiB each)
    from the working folder or a temporary folder; the model is told which ones were not shown
-   ([docs/protocol.md](docs/protocol.md), section 7.2).
+   ([docs/protocol.md](docs/protocol.md), section 7.2). To a service that takes it, the reply can
+   also propose the next message of the person, one short line (`suggestion`, section 7.4).
    A message can also list files the sender attached (images, PDF, text, CSV, JSON, up to 10 MiB
    each). The model reads one with the `attachment` tool: omp-channel asks the service for it,
    checks size, type and SHA-256, and writes it to a private folder that is removed with the
@@ -234,6 +235,7 @@ the extension and writes the reason (with its path) to stderr.
 | `service.url`              | none                                                             | Base URL of the service. `https` required; `http` only for loopback.                                                                            |
 | `service.keyEnv`           | `"OMP_CHANNEL_KEY"`                                              | Environment variable holding the key (`<keyEnv>_FILE` for a file). Required with `service.url`.                                                 |
 | `service.requestTimeoutMs` | `10000`                                                          | Timeout of each request. Raise it if replies with images are large and the link is slow.                                                        |
+| `service.suggestions`      | `false`                                                          | The service takes a `suggestion` with a reply (docs/protocol.md 7.4). Without it no reply carries one.                                          |
 | `service.paths.*`          | `/messages`, `/messages/ack`, `/replies`, `/status`, `/failures` | Endpoint paths.                                                                                                                                 |
 | `service.paths.activity`   | none                                                             | Where activity reports are posted. Without it none are sent over HTTP.                                                                          |
 | `service.paths.updates`    | none                                                             | Where the short updates of the `update` tool are posted. Without it the tool is not offered over HTTP.                                          |
@@ -253,7 +255,7 @@ the extension and writes the reason (with its path) to stderr.
 | `failures.includeReason`   | `true`                                                           | Send the cleaned error text when a turn fails and leaves a message unanswered.                                                                  |
 | `replies.fromFinalText`    | `true`                                                           | Send the cleaned final text of the model as the reply when it did not use the `reply` tool.                                                     |
 | `replies.images`           | `true`                                                           | Let the `reply` tool send image files from the working and temporary folders (docs/protocol.md 7.2).                                            |
-| `replies.plainText`        | `false`                                                          | Answer with plain text, which becomes the reply; `reply` only for questions and images. Needs `fromFinalText`.                                  |
+| `replies.plainText`        | `false`                                                          | Answer with plain text, which becomes the reply; `reply` only for questions, images and a suggestion. Needs `fromFinalText`.                    |
 | `reports.activity`         | `true`                                                           | Report the tools used for a message, when the transport takes it (docs/protocol.md 10).                                                         |
 | `reports.reasoning`        | `true`                                                           | Report the thinking of the model for a message, when the transport takes it (docs/protocol.md 11).                                              |
 | `reports.drafts`           | `true`                                                           | Give the answer to the adapter while the model writes it, when the adapter has `draft` (docs/protocol.md 12).                                   |

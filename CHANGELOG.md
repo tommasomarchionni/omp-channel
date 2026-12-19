@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org) once it reaches 1
 
 ## [Unreleased]
 
+### Added
+
+- The `reply` tool takes an optional `suggestion`: the next message the person would most likely send, one line of at most 200 characters (`SUGGESTION_MAX_LENGTH`, the limit of the console chat of voice-translations). It reaches only a service that takes it: an adapter module declares `suggestions: true`, an HTTP service sets `service.suggestions: true`. A bad suggestion is left out and the reply is sent; a second one for the same message, one with an outcome after the answer and one for a turn that fails are not shown, and the tool result says why. A service may answer `suggestionRefused`. With plain-text answers the model calls `reply` with only `messageId` and `suggestion` before it writes the answer: nothing is sent then, the call is not a second plain reply, and the suggestion goes with the final text of the run.
+
 ## [0.21.1] - 2026-12-15
 
 ### Fixed
