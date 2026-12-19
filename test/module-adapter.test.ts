@@ -13,6 +13,13 @@ describe("loadAdapterModule", () => {
     assert.equal(typeof adapter.reply, "function");
   });
 
+  it("keeps what a module declares about suggestions", async () => {
+    const plain = await loadAdapterModule("./good-adapter.mjs", fixturesDir);
+    assert.equal(plain.suggestions, undefined);
+    const declared = await loadAdapterModule("./suggesting-adapter.mjs", fixturesDir);
+    assert.equal(declared.suggestions, true);
+  });
+
   it("refuses a module that does not implement ChannelAdapter", async () => {
     await assert.rejects(loadAdapterModule("./bad-adapter.mjs", fixturesDir), ConfigError);
   });

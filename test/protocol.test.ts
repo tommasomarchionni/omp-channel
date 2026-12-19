@@ -13,6 +13,8 @@ import {
   parseMcpNotification,
   parseQuestion,
   parseReplyInput,
+  parseSuggestion,
+  SUGGESTION_MAX_LENGTH,
 } from "../src/protocol.js";
 import { JPEG_BYTES, PNG_BYTES, WEBP_BYTES } from "./helpers.js";
 
@@ -389,6 +391,82 @@ describe("parseReplyInput", () => {
       ok: false,
       reason: "unexpected field question.html",
     });
+  });
+});
+
+describe("suggestions", () => {
+  it("are one trimmed line of 1 to 200 characters, as the service counts them", () => {
+    assert.equal(SUGGESTION_MAX_LENGTH, 200);
+    assert.deepEqual(parseSuggestion("  Show me the logs  "), {
+      ok: true,
+      value: "Show me the logs",
+    });
+    assert.equal(parseSuggestion("x".repeat(200)).ok, true);
+    // JavaScript counts an emoji as two: 100 of them fill the limit, 101 pass it.
+    assert.equal(parseSuggestion("😀".repeat(100)).ok, true);
+    assert.equal(parseSuggestion("😀".repeat(101)).ok, false);
+    for (const bad of [
+      "",
+      "   ",
+      "x".repeat(201),
+      "two\nlines",
+      "tab\there",
+      "bell\u0007",
+      "del\u007f",
+      "line\u2028separator",
+      "paragraph\u2029separator",
+      42,
+      null,
+    ]) {
+      assert.deepEqual(
+        parseSuggestion(bad),
+        {
+          ok: false,
+          reason: "suggestion must be one line of 1 to 200 characters without control characters",
+        },
+        JSON.stringify(bad),
+      );
+    }
+  });
+
+  it("let a reply carry only messageId and suggestion when the answer is plain text", () => {
+    const only = { messageId: "m-1", suggestion: "Yes, go on" };
+    assert.deepEqual(parseReplyInput(only, DEFAULT_LIMITS, { suggestionOnly: true }), {
+      ok: true,
+      value: { messageId: "m-1" },
+    });
+    // Elsewhere, or with a question or images, the text is still required.
+    assert.equal(parseReplyInput(only).ok, false);
+    for (const extra of [
+      { question: { text: "Which?", allowText: true } },
+      { images: [{ path: "/a.png" }] },
+    ]) {
+      assert.equal(
+        parseReplyInput({ ...only, ...extra }, DEFAULT_LIMITS, { suggestionOnly: true }).ok,
+        false,
+      );
+    }
+    assert.equal(
+      parseReplyInput({ messageId: "m-1" }, DEFAULT_LIMITS, { suggestionOnly: true }).ok,
+      false,
+    );
+    // A suggestion never changes how the rest of the reply is read.
+    assert.deepEqual(
+      parseReplyInput({ messageId: "m-1", text: "ok", suggestion: "" }, DEFAULT_LIMITS, {
+        suggestionOnly: true,
+      }),
+      { ok: true, value: { messageId: "m-1", text: "ok" } },
+    );
+  });
+
+  it("go into the reply only when there is one, and the session text says how to give one", () => {
+    const at = { messageId: "r-1", at: new Date("2026-12-19T10:00:00.000Z") };
+    assert.equal("suggestion" in buildReply("c", "m", "t", at), false);
+    assert.equal(buildReply("c", "m", "t", at, undefined, [], "Next").suggestion, "Next");
+    const plain = formatForSession(message as never, [], { plainText: true, suggestions: true });
+    assert.match(plain, /with only a suggestion of their next message/);
+    const without = formatForSession(message as never, [], { plainText: true });
+    assert.doesNotMatch(without, /suggestion/);
   });
 });
 

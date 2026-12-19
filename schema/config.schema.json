@@ -110,6 +110,11 @@
             }
           },
           "default": {}
+        },
+        "suggestions": {
+          "description": "The service takes suggestion in a reply: the next message the person would most likely send. Without it no reply carries one.",
+          "type": "boolean",
+          "default": false
         }
       }
     },

@@ -101,6 +101,26 @@ describe("reading the arguments of a reply call while they are written", () => {
     assert.equal(reader.messageId, "m2");
   });
 
+  it("skips a suggestion written before or after the text", () => {
+    const before = { messageId: "m3", suggestion: 'Next: "text" too', text: "the answer" };
+    const after = { text: "the answer", suggestion: "text", messageId: "m3" };
+    for (const args of [before, after]) {
+      const json = JSON.stringify(args);
+      for (const size of [1, 3, json.length]) {
+        const { reader, out } = readInPieces(json, size);
+        assert.equal(out.join(""), "the answer", `size ${size}`);
+        assert.equal(reader.messageId, "m3");
+        assert.equal(reader.textEnded, true);
+        assert.equal(reader.failed, false);
+      }
+    }
+    // A call with only a suggestion gives out no text.
+    const { reader, out } = readInPieces(JSON.stringify({ messageId: "m3", suggestion: "Yes" }), 2);
+    assert.equal(out.join(""), "");
+    assert.equal(reader.messageId, "m3");
+    assert.equal(reader.textEnded, false);
+  });
+
   it("stops at input that is not a JSON object", () => {
     for (const bad of ['"text"', "[1]", '{"text":"a\\q"}', '{"text":"\\u12G4"}']) {
       const reader = new ReplyArgumentsReader();

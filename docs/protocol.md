@@ -454,7 +454,8 @@ that implements `ChannelAdapter` (`src/adapter.ts`):
 ```ts
 interface ChannelAdapter {
   receive(signal: AbortSignal): AsyncIterable<{ deliveryId?: string; event: InboundEvent }>;
-  reply(reply: OutboundReply): Promise<void | ReplyReceipt>; // required, sections 7.1 and 7.2
+  reply(reply: OutboundReply): Promise<void | ReplyReceipt>; // required, sections 7.1, 7.2, 7.4
+  suggestions?: boolean; // true: a reply may carry suggestion (section 7.4)
   ack?(deliveryId: string): Promise<void>; // after admission
   status?(status: OutboundStatus): Promise<void>; // best effort
   failure?(failure: OutboundFailure): Promise<void>; // a message got no answer (section 9)
@@ -474,14 +475,16 @@ interface ChannelAdapter {
 }
 ```
 
-`ReplyReceipt` is `{ questionRefused?: string; images?: { shown: number; refused?: { index: number;
-reason: string }[] } }`.
+`ReplyReceipt` is `{ questionRefused?: string; suggestionRefused?: string; images?: { shown: number;
+refused?: { index: number; reason: string }[] }; summaryWanted?: boolean }`.
 
 `receive` must stop when `signal` aborts. Yield deliveries in order. Throwing from `reply` means
 the reply was not accepted. Errors must not contain secrets. `reply` may return
 `{ questionRefused: "<reason>" }` when it accepted the reply but did not show its question
 (section 7.1); the reason is cleaned and shown to the model. For a reply with images it returns
-`images` (section 7.2): without it, the model is told that none was shown.
+`images` (section 7.2): without it, the model is told that none was shown. `suggestions: true` says that the
+service takes a suggestion with an answer; `suggestionRefused` says that one was not shown
+(section 7.4).
 
 `start` is optional. When the adapter has it, omp-channel calls it once, when the Oh My Pi session
 starts, with what Oh My Pi says about the model, and calls `receive` only after it, so the adapter can
@@ -700,6 +703,58 @@ is set (no default), for an adapter module when it has the `update` method.
   module, is not a failure: the model is told in words that the service does not take updates yet
   and to put what matters in its reply. Any other failed request is reported to the model as not shown.
 - Updates are not activity (section 10) and are sent whatever `reports.activity` says.
+
+### 7.4 A suggestion with the answer
+
+With its answer the model may propose the next message the person would most likely send, in their
+words and language: the service offers it in the person's message field, and nothing is sent for
+them. It is the optional `suggestion` of the reply:
+
+```json
+{
+  "type": "reply",
+  "conversationId": "c1",
+  "messageId": "r-7f3a2c10",
+  "replyTo": "m1",
+  "text": "The instance is restarted.",
+  "suggestion": "Show me its logs",
+  "at": "2026-12-19T10:00:00.000Z"
+}
+```
+
+`suggestion` is one line, trimmed, of 1 to 200 characters counted as JavaScript counts them (UTF-16
+code units, `SUGGESTION_MAX_LENGTH`, equal to `AGENT_SUGGESTION_MAX_CHARS` of the console chat of
+voice-translations), without control characters (C0, DEL, C1) or the line and paragraph separators
+U+2028 and U+2029.
+
+- **Only to a service that takes it.** An adapter module declares `suggestions: true` (section 6);
+  over HTTP, `service.suggestions: true` says so (default `false`). Otherwise no reply carries a
+  suggestion, the `reply` tool tells the model to leave it out, and a suggestion it passes anyway
+  is not sent: the result says `its suggestion was not shown: this service does not take
+  suggestions`.
+- **Never in the way of the answer.** A suggestion that breaks the rule is left out: the reply is
+  sent and the model is told `Reply sent, but its suggestion was left out: <rule>.` The tool schema
+  sets no limit on it, so Oh My Pi never refuses the whole call for it.
+- **Only with the first answer.** One suggestion per message: a second one is answered `one was
+  already given for this message`. A reply to a message that already has its answer (an outcome,
+  section 7) carries none. A failure report never carries one, so a turn that fails or stops drops
+  the suggestion. Each of these is told to the model in the tool result.
+- **What the service answers.** A 2xx answer means accepted. Its JSON body may say
+  `{ "suggestionRefused": "<reason>" }` (a module adapter returns the same object): the reply is
+  accepted, its suggestion is not shown, and the model is told the cleaned reason. A refused reply
+  does not count as a given suggestion: the model may send both again.
+
+**Plain-text answers** (`replies.plainText`). The answer is the text the model ends its turn with
+(section 9), so it leaves only when the run ends. To add a suggestion, the model calls `reply` with
+only `messageId` and `suggestion`, before it writes the answer. That call sends nothing and is not a
+reply: it does not count as the plain reply after which a second one is refused. The suggestion is
+kept and goes with the final text of the run (`Suggestion kept: …`). It goes with nothing else: not
+with `Answered together with a later message.`, not with a failure report, and not to a later run.
+A reply with a question or images sent through the tool for the same message carries the kept
+suggestion. When the answer of the message is already final, the call answers `Suggestion not kept:
+the answer to this message is already final, and a suggestion goes only with the answer.` There is
+no call that adds a suggestion to an answer that already left. Only the text after the model's last
+tool call becomes the answer: the tool result reminds the model to write the whole answer after it.
 
 ## 8. Agent status (agent to service)
 
@@ -1226,7 +1281,9 @@ before changes: the `compact` event (section 3.6), the `context` report (section
 6) were added this way, and so were `attachments` in a `message` (section 3.7), the adapter method
 `attachment`, `accepts` of `start` and `service.paths.attachment`. A service that does not send
 `compact` or `attachments` and does not configure the new paths sees the same traffic as before.
-The `peer_notice` event, the adapter method `peer` and `peers` in `accepts` were added the same way. An
+The `peer_notice` event, the adapter method `peer` and `peers` in `accepts` were added the same way. So were
+`suggestion` in a reply, `suggestions` of an adapter, `suggestionRefused` of a receipt and
+`service.suggestions` (section 7.4): a service that does not declare suggestions receives none. An
 adapter without the new methods is called as before. A service should accept a report with fields it does not know. The schemas in
 `schema/` describe the reports of this version exactly (`additionalProperties: false`): a service
 that validates reports against an older copy refuses the new fields, and must update its copy.

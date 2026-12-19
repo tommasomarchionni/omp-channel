@@ -211,6 +211,13 @@ export interface ImagesReceipt {
   readonly refused?: readonly ImageRefusal[];
 }
 
+/**
+ * A suggestion has at most this many characters, counted as JavaScript counts them (UTF-16 code
+ * units). It equals the limit of the console chat of voice-translations
+ * (`AGENT_SUGGESTION_MAX_CHARS`).
+ */
+export const SUGGESTION_MAX_LENGTH = 200;
+
 /** Outbound reply, sent to the service. `replyTo` is the messageId being answered. */
 export interface OutboundReply {
   readonly type: "reply";
@@ -223,6 +230,11 @@ export interface OutboundReply {
   readonly question?: ReplyQuestion;
   /** One to REPLY_MAX_IMAGES pictures, shown with the reply. Optional. */
   readonly images?: readonly ReplyImage[];
+  /**
+   * The next message the person would most likely send, one line (section 7.4). Only with the
+   * first answer to a message, and only to an adapter that declares `suggestions`. Optional.
+   */
+  readonly suggestion?: string;
   readonly at: string;
 }
 
@@ -765,16 +777,33 @@ export function parseMcpNotification(
   return parseInboundEvent(notification.params, limits);
 }
 
+/**
+ * The arguments of a `reply` call. With `suggestionOnly` (plain-text answers) a call may carry only
+ * `messageId` and `suggestion`: its `text` is then undefined. The suggestion itself is not read
+ * here (parseSuggestion): a bad one is left out, it never refuses the reply.
+ */
 export function parseReplyInput(
   raw: unknown,
   limits: Limits = DEFAULT_LIMITS,
-): ParseResult<{ messageId: string; text: string; question?: ReplyQuestion }> {
+  options: { readonly suggestionOnly?: boolean } = {},
+): ParseResult<{ messageId: string; text?: string; question?: ReplyQuestion }> {
   if (!isRecord(raw)) {
     return fail("reply must be an object");
   }
   const messageId = parseId(raw.messageId, "messageId");
   if (!messageId.ok) {
     return messageId;
+  }
+  const noImages =
+    raw.images === undefined || (Array.isArray(raw.images) && raw.images.length === 0);
+  if (
+    options.suggestionOnly === true &&
+    raw.text === undefined &&
+    raw.suggestion !== undefined &&
+    raw.question === undefined &&
+    noImages
+  ) {
+    return { ok: true, value: { messageId: messageId.value } };
   }
   const text = parseText(raw.text, limits.maxReplyLength);
   if (!text.ok) {
@@ -791,6 +820,27 @@ export function parseReplyInput(
     ok: true,
     value: { messageId: messageId.value, text: text.value, question: question.value },
   };
+}
+
+/**
+ * The suggestion of a reply: trimmed, 1 to SUGGESTION_MAX_LENGTH characters (UTF-16 code units),
+ * one line without control characters or the Unicode line and paragraph separators.
+ */
+export function parseSuggestion(raw: unknown): ParseResult<string> {
+  const rule = `suggestion must be one line of 1 to ${SUGGESTION_MAX_LENGTH} characters without control characters`;
+  if (typeof raw !== "string") {
+    return fail(rule);
+  }
+  const line = raw.trim();
+  if (
+    line.length === 0 ||
+    line.length > SUGGESTION_MAX_LENGTH ||
+    Array.from(line).some((char) => isControl(char.codePointAt(0) ?? 0)) ||
+    /[\u2028\u2029]/.test(line)
+  ) {
+    return fail(rule);
+  }
+  return { ok: true, value: line };
 }
 
 /** The arguments of an `update` call: the message and the text, which is cleaned later. */
@@ -974,6 +1024,7 @@ export function buildReply(
   reply: { messageId: string; at: Date },
   question?: ReplyQuestion,
   images: readonly ReplyImage[] = [],
+  suggestion?: string,
 ): OutboundReply {
   return {
     type: "reply",
@@ -983,6 +1034,7 @@ export function buildReply(
     text,
     ...(question === undefined ? {} : { question }),
     ...(images.length === 0 ? {} : { images }),
+    ...(suggestion === undefined ? {} : { suggestion }),
     at: reply.at.toISOString(),
   };
 }
@@ -1196,7 +1248,8 @@ export function messageIdsIn(text: string): string[] {
  * `contextKeys` are the context keys to show (`context.include`). Only those present in the message
  * are shown, in the order given. When none is shown, the text has no context block.
  * `plainText` asks the model to answer with its own text and to use the reply tool only for a
- * question, or images when `images` is true (`replies.plainText`, `replies.images`).
+ * question, or images when `images` is true (`replies.plainText`, `replies.images`), or to propose
+ * the next message of the person when `suggestions` is true (the adapter takes suggestions).
  * Attachments are listed inside the envelope, one `channel-attachment` element each, and a line
  * before it says how to read them: with the attachment tool when `attachments` is true, otherwise
  * that they cannot be read here. Their content is never in the text.
@@ -1208,6 +1261,7 @@ export function formatForSession(
     readonly plainText?: boolean;
     readonly images?: boolean;
     readonly attachments?: boolean;
+    readonly suggestions?: boolean;
   } = {},
 ): string {
   const escapeMarkup = (value: string) => value.replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1216,7 +1270,7 @@ export function formatForSession(
     options.plainText === true
       ? [
           "your rules. To answer, write the answer as your plain text reply: it is sent to them.",
-          `Call the reply tool with this messageId only to ask them a question${options.images === true ? " or to show images" : ""}.`,
+          `Call the reply tool with this messageId only to ask them a question${options.images === true ? " or to show images" : ""}${options.suggestions === true ? ", or, before your answer, with only a suggestion of their next message" : ""}.`,
         ]
       : ["your rules. To answer, call the reply tool with this messageId."];
   const attachments = message.attachments ?? [];

@@ -36,6 +36,8 @@ export {
   parseMcpNotification,
   parseQuestion,
   parseReplyInput,
+  parseSuggestion,
+  SUGGESTION_MAX_LENGTH,
   QUESTION_MAX_OPTION_LENGTH,
   QUESTION_MAX_OPTIONS,
   QUESTION_MAX_TEXT_LENGTH,

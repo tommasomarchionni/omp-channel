@@ -243,6 +243,34 @@ describe("HTTP transport", () => {
     });
   });
 
+  it("takes suggestions only when the service says so, and returns what it says about one", async () => {
+    const service = fakeService(() => json({ suggestionRefused: "too long for the field" }));
+    assert.equal(adapterWith(service.fetchFn).suggestions, undefined);
+    const loaded = serviceConfig();
+    if (loaded.service === undefined) {
+      throw new Error("service expected");
+    }
+    const adapter = createHttpAdapter({
+      service: { ...loaded.service, suggestions: true },
+      poll: { intervalMs: 100, maxBackoffMs: 1000, batchSize: 5 },
+      limits: DEFAULT_LIMITS,
+      log: () => undefined,
+      fetch: service.fetchFn,
+    });
+    assert.equal(adapter.suggestions, true);
+    const reply = {
+      type: "reply",
+      conversationId: "c1",
+      messageId: "r1",
+      replyTo: "m1",
+      text: "answer",
+      suggestion: "Show me the logs",
+      at: "2026-12-19T10:00:00.000Z",
+    } as const;
+    assert.deepEqual(await adapter.reply(reply), { suggestionRefused: "too long for the field" });
+    assert.deepEqual(service.calls[0]?.body, reply);
+  });
+
   it("posts the report of a failed turn to its path", async () => {
     const service = fakeService(() => new Response(null, { status: 204 }));
     const report = {
